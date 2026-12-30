@@ -44,7 +44,8 @@ def parse_raw(raw, oid_length):
             (status=='D')!=(new=='000000')):
             raise ValueError('inconsistent raw entry')
         seen.add(path)
-        yield path,status,new
+        mode_for_review=old if old not in ('100644','000000') else new
+        yield path,status,mode_for_review
 
 def main():
     if len(sys.argv)!=4:raise SystemExit('usage: review_scope.py Bxx BASE_SHA HEAD_SHA')

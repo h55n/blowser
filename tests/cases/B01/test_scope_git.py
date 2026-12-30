@@ -59,6 +59,13 @@ class ScopeGit(unittest.TestCase):
         (self.path.parent/'existing').chmod(0o755)
         self.check(1)
 
+    def test_normalizing_executable_mode_requires_review(self):
+        path=self.path.parent/'existing'
+        path.chmod(0o755)
+        self.base=self.commit()
+        path.chmod(0o644)
+        self.check(1)
+
     def test_regular_modify(self):
         (self.path.parent/'existing').write_text('ink updated\n')
         self.check(0)
