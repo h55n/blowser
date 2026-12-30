@@ -62,6 +62,8 @@ class FakeEnv:
         self.apply_resize, self.client_configures, self.scale_honoured = apply_resize, client_configures, scale_honoured
         self.observed_scale = 1.0
         self.vp = FakeVP(self)
+        self.drift_after = None   # set to n: after n rect reads, sway reports a narrower rect
+        self.reads = 0
 
     def msg(self, *args):
         cmd = ' '.join(args)
@@ -79,6 +81,10 @@ class FakeEnv:
         return ''
 
     def tree_rect(self):
+        if self.drift_after is not None:
+            self.reads += 1
+            if self.reads > self.drift_after:
+                return dict(self.rect, width=self.rect['width'] - 37)
         return dict(self.rect)
 
     def output(self):
@@ -133,7 +139,25 @@ class Settle(unittest.TestCase):
         self.assertIsNone(cls)
         self.assertEqual(configured.strip() if configured else configured, line(1000, 700))
 
+    def test_rect_drift_after_configure_is_not_success(self):
+        # sway reports the requested rect and the client configures, then the rect drifts.
+        probe = FakeProbe()
+        env = FakeEnv(probe)
+        boundary = probe.mark()
+        env.msg('[app_id="x"] resize set 1000 700, move position 50 40')
+        env.drift_after, env.reads = 1, 0
+        configured, cls = settle(env, probe, boundary, 1000, 700)
+        self.assertEqual(cls, 'rect_drift')
+
 class ResizeClasses(unittest.TestCase):
+    def test_drift_before_capture_fails_the_step(self):
+        probe = FakeProbe()
+        env = FakeEnv(probe)
+        env.drift_after, env.reads = 2, 0
+        step = R.resize_step(env, probe, 1000, 700, 'drift')
+        self.assertEqual(step['failure_class'], 'rect_drift')
+        self.assertTrue(step['failures'])
+
     def test_present_failure_is_its_own_class(self):
         # Client logs the configure but keeps drawing the old size.
         probe = FakeProbe()
@@ -180,12 +204,14 @@ class Memory(unittest.TestCase):
         self.assertIsInstance(m, dict, 'pss_tree must report status, not a bare total')
         self.assertEqual(m['status'], 'incomplete')
         self.assertTrue(m['problems'])
+        self.assertIsNone(m['pss_kib'], 'an incomplete sample must not report a total')
 
     def test_own_process_reads_complete(self):
         m = R.pss_tree(os.getpid())
         self.assertIsInstance(m, dict, 'pss_tree must report status, not a bare total')
         self.assertEqual(m['status'], 'complete', m['problems'])
         self.assertGreater(m['pss_kib'], 0)
+        self.assertEqual(list(m['start_ticks']), [os.getpid()])
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

@@ -102,20 +102,28 @@ class Env:
         return read_ppm(path)
 
     def close(self):
+        """Close pointer, stop and wait for sway. Returns 'exited', 'terminated', 'killed' or 'not_reaped'."""
+        state = 'exited'
         if self.vp:
             self.vp.close()
             self.vp = None
         if self.sway and self.sway.poll() is None:
             self.sway.send_signal(signal.SIGTERM)
+            state = 'terminated'
             try:
                 self.sway.wait(5)
             except subprocess.TimeoutExpired:
                 self.sway.kill()
-                self.sway.wait(5)
+                state = 'killed'
+                try:
+                    self.sway.wait(5)
+                except subprocess.TimeoutExpired:
+                    state = 'not_reaped'
         if self.sway_log:
             self.sway_log.close()
             self.sway_log = None
         shutil.rmtree(self.rt, ignore_errors=True)
+        return state
 
 def read_ppm(path):
     with open(path, 'rb') as f:
@@ -166,25 +174,32 @@ class Probe:
         return self.pos
 
     def close(self):
+        """Kill if still running and wait. Returns 'exited', 'killed' or 'not_reaped'."""
+        state = 'exited'
         if self.p.poll() is None:
             self.p.kill()
+            state = 'killed'
         try:
             self.p.wait(5)
         except subprocess.TimeoutExpired:
-            pass
+            state = 'not_reaped'
         self.log.close()
+        return state
 
 def cell_rects(W, H):
     cw, ch = (W - 2 * FRAME) / COLS, (H - 2 * FRAME) / ROWS
     return [(FRAME + c * cw, FRAME + r * ch, cw, ch) for r in range(ROWS) for c in range(COLS)]
+
+def same_size(rect, w, h):
+    return bool(rect) and rect['width'] == w and rect['height'] == h
 
 def resize_line(w, h):
     return 'B03 RESIZE w16=%d h16=%d' % (w * 16, h * 16)
 
 def settle(env, probe, boundary, want_w, want_h, timeout=SETTLE_S):
     """Judge one resize from evidence after `boundary` (probe log length taken before the command).
-    Returns (rect, configure_line_or_None, cls): cls is None, 'compositor_transaction' or
-    'client_configure'. Only a rect read after the command and equal to the requested size counts,
+    Returns (rect, configure_line_or_None, cls): cls is None, 'compositor_transaction',
+    'client_configure' or 'rect_drift' (the rect left the requested size after the configure). Only a rect read after the command and equal to the requested size counts,
     and only a configure line logged after the boundary for exactly that size."""
     deadline = time.monotonic() + timeout
     rect = None
@@ -202,7 +217,10 @@ def settle(env, probe, boundary, want_w, want_h, timeout=SETTLE_S):
         hit = [l for l in fresh if l.strip() == want]
         if hit:
             time.sleep(0.4)  # let one present at the configured size reach the compositor
-            return env.tree_rect(), hit[-1], None
+            again = env.tree_rect()
+            if not same_size(again, want_w, want_h):
+                return again, hit[-1], 'rect_drift'
+            return again, hit[-1], None
         time.sleep(0.05)
     return rect, None, 'client_configure'
 
@@ -230,6 +248,10 @@ def resize_step(env, probe, w, h, name, burst=None):
         env.msg('[app_id="%s"] resize set %d %d, move position 50 40' % (APP_ID, bw, bh))
     rect, configured, cls = settle(env, probe, boundary, w, h)
     img = env.grab(name)
+    if not cls:
+        at_capture = env.tree_rect()
+        if not same_size(at_capture, w, h) or at_capture != rect:
+            cls, rect = 'rect_drift', at_capture
     f = []
     if cls:
         f.append('%s: %s at %dx%d (compositor rect %s, last configure %s)' % (name, cls, w, h, rect, last_resize(probe)))
@@ -274,7 +296,11 @@ def case_b03_2(env, probe, results):
     steps = []
     b = probe.mark()
     env.msg('[app_id="%s"] resize set 640 400, move position 120 90' % APP_ID)
-    settle(env, probe, b, 640, 400)
+    rect0, configured0, cls0 = settle(env, probe, b, 640, 400)
+    if cls0:
+        results['B03-2'] = dict(result='fail', steps=[], setup=dict(rect=rect0, failure_class=cls0),
+                                failures=['B03-2 setup: 640x400 did not settle (%s, rect %s)' % (cls0, rect0)])
+        return
     for s in (1, 2, 1.5, 1.25, 1):
         boundary = probe.mark()
         env.msg('output HEADLESS-1 scale %s' % s)
@@ -287,6 +313,8 @@ def case_b03_2(env, probe, results):
         rect = env.tree_rect()
         out_rect = env.output()['rect']
         img = env.grab('b03-2-scale-%s' % str(s).replace('.', '_'))
+        if env.tree_rect() != rect or not same_size(rect, 640, 400):
+            f.append('scale %s: window rect %s changed or is not 640x400 at capture' % (s, rect))
         presses = []
         if not mm:
             f += check_frame(img, rect, observed, 'scale %s' % s)
@@ -316,17 +344,31 @@ def case_b03_2(env, probe, results):
     fails = [x for st in steps for x in st['failures']]
     results['B03-2'] = dict(result='pass' if not fails else 'fail', steps=steps, failures=fails)
 
+MAX_PIDS = 64
+
+def proc_start(pid):
+    """Start time (clock ticks since boot) of pid, from /proc/PID/stat; identifies one process."""
+    with open('/proc/%d/stat' % pid) as f:
+        data = f.read()
+    return int(data[data.rindex(')') + 2:].split()[19])
+
 def descendants(pid):
-    """pid and its descendants via /proc/PID/task/*/children only (no system-wide enumeration).
-    Returns (pids, problems)."""
-    out, pending, problems = [], [pid], []
+    """pid and its descendants via /proc/PID/task/*/children only (no system-wide enumeration),
+    at most MAX_PIDS, each visited once. Returns ([(pid, start_ticks)], problems)."""
+    out, pending, seen, problems = [], [pid], set(), []
     while pending:
         p = pending.pop()
-        out.append(p)
+        if p in seen:
+            continue
+        if len(seen) >= MAX_PIDS:
+            problems.append('more than %d processes; stopped walking' % MAX_PIDS)
+            break
+        seen.add(p)
         try:
+            out.append((p, proc_start(p)))
             tasks = os.listdir('/proc/%d/task' % p)
-        except OSError as e:
-            problems.append('pid %d tasks: %s' % (p, e))
+        except (OSError, ValueError, IndexError) as e:
+            problems.append('pid %d: %s' % (p, e))
             continue
         for t in tasks:
             try:
@@ -337,21 +379,26 @@ def descendants(pid):
     return out, problems
 
 def pss_tree(pid):
-    """Provisional Linux PSS of the probe tree. status is 'complete' only when every pid was read."""
-    pids, problems = descendants(pid)
+    """Provisional Linux PSS of the probe tree. pss_kib is None unless every process was read and
+    is still the same process (same start time) after its sample. B05 owns real measurement."""
+    procs, problems = descendants(pid)
     total, samples = 0, {}
-    for p in pids:
+    for p, start in procs:
         try:
             with open('/proc/%d/smaps_rollup' % p) as f:
                 kb = [int(l.split()[1]) for l in f if l.startswith('Pss:')]
             if len(kb) != 1:
                 raise OSError('no single Pss line')
+            if proc_start(p) != start:
+                raise OSError('pid reused during sampling')
             samples[p] = kb[0]
             total += kb[0]
-        except OSError as e:
+        except (OSError, ValueError, IndexError) as e:
             problems.append('pid %d smaps_rollup: %s' % (p, e))
-    return dict(status='complete' if not problems else 'incomplete', pids=pids, pss_kib=total,
-                per_pid_kib=samples, problems=problems,
+    complete = not problems and bool(procs)
+    return dict(status='complete' if complete else 'incomplete', pids=[p for p, _ in procs],
+                start_ticks={p: t for p, t in procs}, pss_kib=total if complete else None,
+                partial_kib=None if complete else total, per_pid_kib=samples, problems=problems,
                 note='provisional; B05 owns the measurement contract; with llvmpipe, GPU memory is process memory')
 
 def main():
@@ -386,7 +433,8 @@ def main():
             rc = probe.p.wait(10)
         except subprocess.TimeoutExpired:
             rc = None
-        results['close'] = dict(result='pass' if closed and rc == 0 else 'fail', exit=rc, log=closed and closed.group(0))
+        results['close'] = dict(result='pass' if closed and rc == 0 else 'fail', exit=rc,
+                                reaped=rc is not None, log=closed and closed.group(0))
         ok = all(results[k]['result'] == 'pass' for k in ('open', 'B03-1', 'B03-2', 'close'))
         code = 0 if ok else 1
         return code
@@ -394,11 +442,18 @@ def main():
         results['error'] = '%s: %s' % (type(e).__name__, e)
         return 1
     finally:
+        reaped = {}
         if probe:
-            probe.close()
+            reaped['probe'] = probe.close()
         if env:
-            env.close()
+            reaped['sway'] = env.close()
+        results['teardown'] = reaped
+        if 'not_reaped' in reaped.values():
+            results['teardown_error'] = 'a child process was not reaped'
+            code = 1
         finish(out, results)
+        if code:
+            sys.exit(code)
 
 def save(out, results):
     with open(os.path.join(out, 'results.json'), 'w') as f:

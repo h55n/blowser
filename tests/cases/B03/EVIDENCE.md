@@ -1,10 +1,64 @@
 # [FORGE] B03 evidence · native surface feasibility
 
-Two runs are recorded. Run 1 (first head fae9157) is kept unchanged as the original red receipt
-in `evidence/results.json` and `evidence/probe.log`; its section follows the run 2 section. Run 2
-answers the PR #48 review under the follow-up lease (#3 comment 8217103378): `evidence/run-2/`.
+Three runs are recorded, newest first. Run 1 (first head fae9157) is kept unchanged as the
+original red receipt in `evidence/results.json` and `evidence/probe.log`. Run 2 (`evidence/run-2/`)
+answers the first PR #48 review and run 3 (`evidence/run-3/`) the re-review of 54b1f45, both under
+the follow-up lease (#3 comment 8217103378). Every result here is a candidate artifact from this
+cloud device, not an independent reproduction.
 
-## Run 2 · follow-up head (stricter harness)
+## Run 3 · second follow-up (rect revalidation, memory identity, reap status, configure-loss repro)
+
+Probe and binary are the same as run 2 (probe sha256 e2a33e12…, binary 801d2538…).
+
+Changes after the re-review:
+- `settle()` reads the rect again after its 0.4 s wait and returns `rect_drift` when it no longer
+  equals the requested size. `resize_step()` checks again at capture. B03-2 fails if its initial
+  640x400 setup doesn't settle, and each scale step fails if the rect changed or isn't 640x400 at capture.
+- `pss_tree()` records each process's start time from /proc/PID/stat, visits each pid once, stops
+  after 64, and checks the start time again after sampling. `pss_kib` is null unless the sample is
+  complete (a partial sum goes to `partial_kib`). Still provisional; B05 owns measurement.
+- Probe and compositor teardown report `exited`, `killed`, `terminated` or `not_reaped`; a
+  `not_reaped` child makes the run fail. The close case records whether the probe was reaped.
+- `test_harness.py`: 11/11 on this head; on 54b1f45, 3 FAIL and 1 ERROR (rect drift twice, null
+  total for incomplete memory, process identity) and 7 ok (`run-3/test_harness-*.log`).
+
+Results (`run-3/results.json`), teardown probe `exited`, sway `terminated`:
+- **B03-1: FAIL.** Settled resizes 6/6 and rapid starts 5/5 pass; rapid bursts 1/5. Failures:
+  `compositor_transaction` 3 (sway stopped at 871x557, 924x588, 871x557), `client_configure` 1
+  (sway at 1083x681, client last configured 1030x650). In each compositor failure sway's rect equals
+  the probe's last configure.
+- **B03-2: pass on this device.** Setup settled; sway reported each requested scale exactly; the
+  rect held at 640x400 at every capture; fresh input after every transition; 300/300 presses.
+- Memory (provisional): complete, one process, PSS 149,197 KiB.
+
+Fractional scale: sway's fractional output scaling (1.5, 1.25) is verified by its own report and
+by the presses. The probe reported a host backing scale change only on 1→2 (2.0) and on the return
+to 1 (1.0). So there is no evidence of fractional client buffers; the client's buffer scale stays
+an integer and the compositor scales it. Native fractional rendering is unproven and probably absent
+(pkg/ui uses integer `wl_surface.set_buffer_scale`; no wp-fractional-scale use found in its source).
+
+### Configure loss · minimal reproducible description
+`python3 -I tests/cases/B03/repro_configure_loss.py ./b03-probe OUT 10` (`run-3/repro.json`):
+1. Private headless sway, probe window floating.
+2. `resize set 700 450`; wait until sway and the probe both report it.
+3. Send 12 `resize set` commands back to back: 500x340, 553x371, … 1083x681 (53x31 pt steps).
+4. Wait 8 s for sway's rect and a probe configure of exactly 1083x681; if only the configure is
+   missing, watch 20 s more.
+Observed in 10 runs: 2 ok; 7 `client_configure` (sway at 1083x681, the probe received only 3–4 of
+the 12 configures, ending at an intermediate size, and no late configure within 20 s, so it was
+lost, not delayed); 1 `compositor_transaction` (sway stopped at 924x588, the probe's last configure).
+A later single resize always works. Not root-caused; no upstream issue filed (owner authorization
+needed). Reading of the source only: the Wayland host acks every configure
+(pkg/ui/linux/wayland_linux.c:739-747) and pushes `EV_RESIZE` through a coalescing inbox
+(pkg/ui/linux/shell_linux.c:102-109, 179, 212).
+
+### Untested
+D1 hardware, a hardware GPU, real input devices, the X11 path (its host scale is fixed at 1.0),
+Windows, macOS, fractional client buffers, sub-point pointer accuracy, production surface/tile
+damage/queue (not implemented), downstream `.Blood` build (B02 blocker), wgpu-native provenance
+(unverified).
+
+## Run 2 · first follow-up head 54b1f45 (stricter harness)
 
 Probe: platform/surface/probe.blood sha256 e2a33e125e59f745fe289b6f37c801b2fa88b54f56903766f008425b2ed354cf
 (adds a `B03 SCALE milli=` line whenever the host-reported backing scale changes; removes the
