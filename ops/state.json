@@ -1,0 +1,762 @@
+{
+  "schema": 1,
+  "mode": "offline-seed",
+  "tasks": {
+    "B01": {
+      "stage": "proposed",
+      "hold": "clear",
+      "worker": null,
+      "branch": null,
+      "base": null,
+      "head": null,
+      "expires": null,
+      "issue": null,
+      "pr": null,
+      "review": null,
+      "merge": null,
+      "proof": [],
+      "cases": [
+        "B01-1",
+        "B01-2"
+      ]
+    },
+    "B02": {
+      "stage": "proposed",
+      "hold": "clear",
+      "worker": null,
+      "branch": null,
+      "base": null,
+      "head": null,
+      "expires": null,
+      "issue": null,
+      "pr": null,
+      "review": null,
+      "merge": null,
+      "proof": [],
+      "cases": [
+        "B02-1",
+        "B02-2"
+      ]
+    },
+    "B03": {
+      "stage": "proposed",
+      "hold": "clear",
+      "worker": null,
+      "branch": null,
+      "base": null,
+      "head": null,
+      "expires": null,
+      "issue": null,
+      "pr": null,
+      "review": null,
+      "merge": null,
+      "proof": [],
+      "cases": [
+        "B03-1",
+        "B03-2"
+      ]
+    },
+    "B04": {
+      "stage": "proposed",
+      "hold": "clear",
+      "worker": null,
+      "branch": null,
+      "base": null,
+      "head": null,
+      "expires": null,
+      "issue": null,
+      "pr": null,
+      "review": null,
+      "merge": null,
+      "proof": [],
+      "cases": [
+        "B04-1",
+        "B04-2"
+      ]
+    },
+    "B05": {
+      "stage": "proposed",
+      "hold": "clear",
+      "worker": null,
+      "branch": null,
+      "base": null,
+      "head": null,
+      "expires": null,
+      "issue": null,
+      "pr": null,
+      "review": null,
+      "merge": null,
+      "proof": [],
+      "cases": [
+        "B05-1",
+        "B05-2"
+      ]
+    },
+    "B06": {
+      "stage": "proposed",
+      "hold": "clear",
+      "worker": null,
+      "branch": null,
+      "base": null,
+      "head": null,
+      "expires": null,
+      "issue": null,
+      "pr": null,
+      "review": null,
+      "merge": null,
+      "proof": [],
+      "cases": [
+        "B06-1",
+        "B06-2"
+      ]
+    },
+    "B07": {
+      "stage": "proposed",
+      "hold": "clear",
+      "worker": null,
+      "branch": null,
+      "base": null,
+      "head": null,
+      "expires": null,
+      "issue": null,
+      "pr": null,
+      "review": null,
+      "merge": null,
+      "proof": [],
+      "cases": [
+        "B07-1",
+        "B07-2"
+      ]
+    },
+    "B08": {
+      "stage": "proposed",
+      "hold": "clear",
+      "worker": null,
+      "branch": null,
+      "base": null,
+      "head": null,
+      "expires": null,
+      "issue": null,
+      "pr": null,
+      "review": null,
+      "merge": null,
+      "proof": [],
+      "cases": [
+        "B08-1",
+        "B08-2"
+      ]
+    },
+    "B09": {
+      "stage": "proposed",
+      "hold": "clear",
+      "worker": null,
+      "branch": null,
+      "base": null,
+      "head": null,
+      "expires": null,
+      "issue": null,
+      "pr": null,
+      "review": null,
+      "merge": null,
+      "proof": [],
+      "cases": [
+        "B09-1",
+        "B09-2"
+      ]
+    },
+    "B10": {
+      "stage": "proposed",
+      "hold": "clear",
+      "worker": null,
+      "branch": null,
+      "base": null,
+      "head": null,
+      "expires": null,
+      "issue": null,
+      "pr": null,
+      "review": null,
+      "merge": null,
+      "proof": [],
+      "cases": [
+        "B10-1",
+        "B10-2"
+      ]
+    },
+    "B11": {
+      "stage": "proposed",
+      "hold": "clear",
+      "worker": null,
+      "branch": null,
+      "base": null,
+      "head": null,
+      "expires": null,
+      "issue": null,
+      "pr": null,
+      "review": null,
+      "merge": null,
+      "proof": [],
+      "cases": [
+        "B11-1",
+        "B11-2"
+      ]
+    },
+    "B12": {
+      "stage": "proposed",
+      "hold": "clear",
+      "worker": null,
+      "branch": null,
+      "base": null,
+      "head": null,
+      "expires": null,
+      "issue": null,
+      "pr": null,
+      "review": null,
+      "merge": null,
+      "proof": [],
+      "cases": [
+        "B12-1",
+        "B12-2"
+      ]
+    },
+    "B13": {
+      "stage": "proposed",
+      "hold": "clear",
+      "worker": null,
+      "branch": null,
+      "base": null,
+      "head": null,
+      "expires": null,
+      "issue": null,
+      "pr": null,
+      "review": null,
+      "merge": null,
+      "proof": [],
+      "cases": [
+        "B13-1",
+        "B13-2"
+      ]
+    },
+    "B14": {
+      "stage": "proposed",
+      "hold": "clear",
+      "worker": null,
+      "branch": null,
+      "base": null,
+      "head": null,
+      "expires": null,
+      "issue": null,
+      "pr": null,
+      "review": null,
+      "merge": null,
+      "proof": [],
+      "cases": [
+        "B14-1",
+        "B14-2"
+      ]
+    },
+    "B15": {
+      "stage": "proposed",
+      "hold": "clear",
+      "worker": null,
+      "branch": null,
+      "base": null,
+      "head": null,
+      "expires": null,
+      "issue": null,
+      "pr": null,
+      "review": null,
+      "merge": null,
+      "proof": [],
+      "cases": [
+        "B15-1",
+        "B15-2"
+      ]
+    },
+    "B16": {
+      "stage": "proposed",
+      "hold": "clear",
+      "worker": null,
+      "branch": null,
+      "base": null,
+      "head": null,
+      "expires": null,
+      "issue": null,
+      "pr": null,
+      "review": null,
+      "merge": null,
+      "proof": [],
+      "cases": [
+        "B16-1",
+        "B16-2"
+      ]
+    },
+    "B17": {
+      "stage": "proposed",
+      "hold": "clear",
+      "worker": null,
+      "branch": null,
+      "base": null,
+      "head": null,
+      "expires": null,
+      "issue": null,
+      "pr": null,
+      "review": null,
+      "merge": null,
+      "proof": [],
+      "cases": [
+        "B17-1",
+        "B17-2"
+      ]
+    },
+    "B18": {
+      "stage": "proposed",
+      "hold": "clear",
+      "worker": null,
+      "branch": null,
+      "base": null,
+      "head": null,
+      "expires": null,
+      "issue": null,
+      "pr": null,
+      "review": null,
+      "merge": null,
+      "proof": [],
+      "cases": [
+        "B18-1",
+        "B18-2"
+      ]
+    },
+    "B19": {
+      "stage": "proposed",
+      "hold": "clear",
+      "worker": null,
+      "branch": null,
+      "base": null,
+      "head": null,
+      "expires": null,
+      "issue": null,
+      "pr": null,
+      "review": null,
+      "merge": null,
+      "proof": [],
+      "cases": [
+        "B19-1",
+        "B19-2"
+      ]
+    },
+    "B20": {
+      "stage": "proposed",
+      "hold": "clear",
+      "worker": null,
+      "branch": null,
+      "base": null,
+      "head": null,
+      "expires": null,
+      "issue": null,
+      "pr": null,
+      "review": null,
+      "merge": null,
+      "proof": [],
+      "cases": [
+        "B20-1",
+        "B20-2"
+      ]
+    },
+    "B21": {
+      "stage": "proposed",
+      "hold": "clear",
+      "worker": null,
+      "branch": null,
+      "base": null,
+      "head": null,
+      "expires": null,
+      "issue": null,
+      "pr": null,
+      "review": null,
+      "merge": null,
+      "proof": [],
+      "cases": [
+        "B21-1",
+        "B21-2"
+      ]
+    },
+    "B22": {
+      "stage": "proposed",
+      "hold": "clear",
+      "worker": null,
+      "branch": null,
+      "base": null,
+      "head": null,
+      "expires": null,
+      "issue": null,
+      "pr": null,
+      "review": null,
+      "merge": null,
+      "proof": [],
+      "cases": [
+        "B22-1",
+        "B22-2"
+      ]
+    },
+    "B23": {
+      "stage": "proposed",
+      "hold": "clear",
+      "worker": null,
+      "branch": null,
+      "base": null,
+      "head": null,
+      "expires": null,
+      "issue": null,
+      "pr": null,
+      "review": null,
+      "merge": null,
+      "proof": [],
+      "cases": [
+        "B23-1",
+        "B23-2"
+      ]
+    },
+    "B24": {
+      "stage": "proposed",
+      "hold": "clear",
+      "worker": null,
+      "branch": null,
+      "base": null,
+      "head": null,
+      "expires": null,
+      "issue": null,
+      "pr": null,
+      "review": null,
+      "merge": null,
+      "proof": [],
+      "cases": [
+        "B24-1",
+        "B24-2"
+      ]
+    },
+    "B25": {
+      "stage": "proposed",
+      "hold": "clear",
+      "worker": null,
+      "branch": null,
+      "base": null,
+      "head": null,
+      "expires": null,
+      "issue": null,
+      "pr": null,
+      "review": null,
+      "merge": null,
+      "proof": [],
+      "cases": [
+        "B25-1",
+        "B25-2"
+      ]
+    },
+    "B26": {
+      "stage": "proposed",
+      "hold": "clear",
+      "worker": null,
+      "branch": null,
+      "base": null,
+      "head": null,
+      "expires": null,
+      "issue": null,
+      "pr": null,
+      "review": null,
+      "merge": null,
+      "proof": [],
+      "cases": [
+        "B26-1",
+        "B26-2"
+      ]
+    },
+    "B27": {
+      "stage": "proposed",
+      "hold": "clear",
+      "worker": null,
+      "branch": null,
+      "base": null,
+      "head": null,
+      "expires": null,
+      "issue": null,
+      "pr": null,
+      "review": null,
+      "merge": null,
+      "proof": [],
+      "cases": [
+        "B27-1",
+        "B27-2"
+      ]
+    },
+    "B28": {
+      "stage": "proposed",
+      "hold": "clear",
+      "worker": null,
+      "branch": null,
+      "base": null,
+      "head": null,
+      "expires": null,
+      "issue": null,
+      "pr": null,
+      "review": null,
+      "merge": null,
+      "proof": [],
+      "cases": [
+        "B28-1",
+        "B28-2"
+      ]
+    },
+    "B29": {
+      "stage": "proposed",
+      "hold": "clear",
+      "worker": null,
+      "branch": null,
+      "base": null,
+      "head": null,
+      "expires": null,
+      "issue": null,
+      "pr": null,
+      "review": null,
+      "merge": null,
+      "proof": [],
+      "cases": [
+        "B29-1",
+        "B29-2"
+      ]
+    },
+    "B30": {
+      "stage": "proposed",
+      "hold": "clear",
+      "worker": null,
+      "branch": null,
+      "base": null,
+      "head": null,
+      "expires": null,
+      "issue": null,
+      "pr": null,
+      "review": null,
+      "merge": null,
+      "proof": [],
+      "cases": [
+        "B30-1",
+        "B30-2"
+      ]
+    },
+    "B31": {
+      "stage": "proposed",
+      "hold": "clear",
+      "worker": null,
+      "branch": null,
+      "base": null,
+      "head": null,
+      "expires": null,
+      "issue": null,
+      "pr": null,
+      "review": null,
+      "merge": null,
+      "proof": [],
+      "cases": [
+        "B31-1",
+        "B31-2"
+      ]
+    },
+    "B32": {
+      "stage": "proposed",
+      "hold": "clear",
+      "worker": null,
+      "branch": null,
+      "base": null,
+      "head": null,
+      "expires": null,
+      "issue": null,
+      "pr": null,
+      "review": null,
+      "merge": null,
+      "proof": [],
+      "cases": [
+        "B32-1",
+        "B32-2"
+      ]
+    },
+    "B33": {
+      "stage": "proposed",
+      "hold": "clear",
+      "worker": null,
+      "branch": null,
+      "base": null,
+      "head": null,
+      "expires": null,
+      "issue": null,
+      "pr": null,
+      "review": null,
+      "merge": null,
+      "proof": [],
+      "cases": [
+        "B33-1",
+        "B33-2"
+      ]
+    },
+    "B34": {
+      "stage": "proposed",
+      "hold": "clear",
+      "worker": null,
+      "branch": null,
+      "base": null,
+      "head": null,
+      "expires": null,
+      "issue": null,
+      "pr": null,
+      "review": null,
+      "merge": null,
+      "proof": [],
+      "cases": [
+        "B34-1",
+        "B34-2"
+      ]
+    },
+    "B35": {
+      "stage": "proposed",
+      "hold": "clear",
+      "worker": null,
+      "branch": null,
+      "base": null,
+      "head": null,
+      "expires": null,
+      "issue": null,
+      "pr": null,
+      "review": null,
+      "merge": null,
+      "proof": [],
+      "cases": [
+        "B35-1",
+        "B35-2"
+      ]
+    },
+    "B36": {
+      "stage": "proposed",
+      "hold": "clear",
+      "worker": null,
+      "branch": null,
+      "base": null,
+      "head": null,
+      "expires": null,
+      "issue": null,
+      "pr": null,
+      "review": null,
+      "merge": null,
+      "proof": [],
+      "cases": [
+        "B36-1",
+        "B36-2"
+      ]
+    },
+    "B37": {
+      "stage": "proposed",
+      "hold": "clear",
+      "worker": null,
+      "branch": null,
+      "base": null,
+      "head": null,
+      "expires": null,
+      "issue": null,
+      "pr": null,
+      "review": null,
+      "merge": null,
+      "proof": [],
+      "cases": [
+        "B37-1",
+        "B37-2"
+      ]
+    },
+    "B38": {
+      "stage": "proposed",
+      "hold": "clear",
+      "worker": null,
+      "branch": null,
+      "base": null,
+      "head": null,
+      "expires": null,
+      "issue": null,
+      "pr": null,
+      "review": null,
+      "merge": null,
+      "proof": [],
+      "cases": [
+        "B38-1",
+        "B38-2"
+      ]
+    },
+    "B39": {
+      "stage": "proposed",
+      "hold": "clear",
+      "worker": null,
+      "branch": null,
+      "base": null,
+      "head": null,
+      "expires": null,
+      "issue": null,
+      "pr": null,
+      "review": null,
+      "merge": null,
+      "proof": [],
+      "cases": [
+        "B39-1",
+        "B39-2"
+      ]
+    },
+    "B40": {
+      "stage": "proposed",
+      "hold": "clear",
+      "worker": null,
+      "branch": null,
+      "base": null,
+      "head": null,
+      "expires": null,
+      "issue": null,
+      "pr": null,
+      "review": null,
+      "merge": null,
+      "proof": [],
+      "cases": [
+        "B40-1",
+        "B40-2"
+      ]
+    },
+    "B41": {
+      "stage": "proposed",
+      "hold": "clear",
+      "worker": null,
+      "branch": null,
+      "base": null,
+      "head": null,
+      "expires": null,
+      "issue": null,
+      "pr": null,
+      "review": null,
+      "merge": null,
+      "proof": [],
+      "cases": [
+        "B41-1",
+        "B41-2"
+      ]
+    },
+    "B42": {
+      "stage": "proposed",
+      "hold": "clear",
+      "worker": null,
+      "branch": null,
+      "base": null,
+      "head": null,
+      "expires": null,
+      "issue": null,
+      "pr": null,
+      "review": null,
+      "merge": null,
+      "proof": [],
+      "cases": [
+        "B42-1",
+        "B42-2"
+      ]
+    }
+  }
+}

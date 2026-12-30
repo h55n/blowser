@@ -1,0 +1,43 @@
+id,phase,requirement,title,exclusive_root,depends_on,status,exit
+B01,P0,R9,Governance,ops/,,proposed,Pass linked cases and phase gate with Shrek evidence
+B02,P0,R6,Pin and build Blood,vendor/,B01,proposed,Pass linked cases and phase gate with Shrek evidence
+B03,P0,R1,Native surface feasibility,platform/,B01,proposed,Pass linked cases and phase gate with Shrek evidence
+B04,P0,R6,Local fixture lab,tests/fixtures/,B01,proposed,Pass linked cases and phase gate with Shrek evidence
+B05,P0,R7,Process metrics harness,bench/,B01,proposed,Pass linked cases and phase gate with Shrek evidence
+B06,P0,R2,Interactive engine seam,engine/,B02 B04,proposed,Pass linked cases and phase gate with Shrek evidence
+B07,P0,R5,Isolation feasibility,policy/,B06,proposed,Pass linked cases and phase gate with Shrek evidence
+B08,P0,R1,Two-page native demo,integration/,B03 B05 B06 B07,proposed,Pass linked cases and phase gate with Shrek evidence
+B09,P1,R2,Version IPC and commands,contracts/,B08,proposed,Pass linked cases and phase gate with Shrek evidence
+B10,P1,R1,Tokens and typography,ui/theme/,B08,proposed,Pass linked cases and phase gate with Shrek evidence
+B11,P1,R1,IME and accessibility bridge,platform/input/,B09,proposed,Pass linked cases and phase gate with Shrek evidence
+B12,P1,R2,Navigation controller,core/nav/,B09,proposed,Pass linked cases and phase gate with Shrek evidence
+B13,P1,R3,Tab ownership,core/tabs/,B09,proposed,Pass linked cases and phase gate with Shrek evidence
+B14,P1,R1,Window and address bar,ui/chrome/,B10 B11 B12 B13,proposed,Pass linked cases and phase gate with Shrek evidence
+B15,P1,R2,Search find zoom and palette,ui/commands/,B14,proposed,Pass linked cases and phase gate with Shrek evidence
+B16,P2,R4,Profiles and migration,services/storage/,B14,proposed,Pass linked cases and phase gate with Shrek evidence
+B17,P2,R4,Crash and private recovery,core/session/,B16,proposed,Pass linked cases and phase gate with Shrek evidence
+B18,P2,R4,Bookmarks history and import,ui/library/,B16,proposed,Pass linked cases and phase gate with Shrek evidence
+B19,P2,R3,Groups vertical tabs split,ui/layout/,B14,proposed,Pass linked cases and phase gate with Shrek evidence
+B20,P2,R7,Freeze and hibernate,core/budget/,B13 B17,proposed,Pass linked cases and phase gate with Shrek evidence
+B21,P2,R4,File handling,services/downloads/,B16,proposed,Pass linked cases and phase gate with Shrek evidence
+B22,P2,R4,Preferences and print,ui/settings/,B16,proposed,Pass linked cases and phase gate with Shrek evidence
+B23,P3,R5,Network and certificates,services/network/,B07 B09 B16,proposed,Pass linked cases and phase gate with Shrek evidence
+B24,P3,R5,Process and frame isolation,policy/isolation/,B07 B23,proposed,Pass linked cases and phase gate with Shrek evidence
+B25,P3,R5,Permissions and content rules,policy/grants/,B24,proposed,Pass linked cases and phase gate with Shrek evidence
+B26,P3,R6,Layout and JavaScript conformance,engine/layout/,B06 B09,proposed,Pass linked cases and phase gate with Shrek evidence
+B27,P3,R6,GPU and compositing,platform/graphics/,B03 B09,proposed,Pass linked cases and phase gate with Shrek evidence
+B28,P3,R6,Media and capture,services/media/,B25 B27,proposed,Pass linked cases and phase gate with Shrek evidence
+B29,P3,R1,Cross-platform accessibility,tests/accessibility/,B11 B19 B22,proposed,Pass linked cases and phase gate with Shrek evidence
+B30,P3,R6,Windows parity,platform/windows/,B14 B24,proposed,Pass linked cases and phase gate with Shrek evidence
+B31,P3,R6,Apple silicon parity,platform/macos/,B14 B24,proposed,Pass linked cases and phase gate with Shrek evidence
+B32,P4,R8,Consent and cancellation,automation/scope/,B25,proposed,Pass linked cases and phase gate with Shrek evidence
+B33,P4,R8,Local MCP gateway,automation/mcp/,B32,proposed,Pass linked cases and phase gate with Shrek evidence
+B34,P4,R8,Local and opt-in remote adapters,automation/providers/,B32,proposed,Pass linked cases and phase gate with Shrek evidence
+B35,P4,R8,Agent panel and write preview,ui/agent/,B33 B34,proposed,Pass linked cases and phase gate with Shrek evidence
+B36,P4,R10,Permissioned add-on preview,extensions/,B25,proposed,Pass linked cases and phase gate with Shrek evidence
+B37,P5,R5,Independent safety clearance,tests/safety/,B23 B24 B25 B28 B35 B36,proposed,Pass linked cases and phase gate with Shrek evidence
+B38,P5,R9,Installers and source bundle,packaging/,B30 B31 B37,proposed,Pass linked cases and phase gate with Shrek evidence
+B39,P5,R9,Updates and rollback,services/update/,B38,proposed,Pass linked cases and phase gate with Shrek evidence
+B40,P5,R6,Public task matrix,tests/compat/,B26 B28 B29 B37,proposed,Pass linked cases and phase gate with Shrek evidence
+B41,P5,R7,Soak and benchmark comparison,tests/performance/,B20 B27 B38,proposed,Pass linked cases and phase gate with Shrek evidence
+B42,P6,R9,Stable candidate and recovery,release/,B39 B40 B41,proposed,Pass linked cases and phase gate with Shrek evidence

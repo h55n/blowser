@@ -1,0 +1,1 @@
+Read AGENTS.md in full before acting. Its rules apply recursively. Take only your Shrek-assigned issue and writable paths. Report findings and evidence to Shrek on the pull request. Never approve your own changes or any other PR.

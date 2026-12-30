@@ -1,0 +1,85 @@
+case_id,work_id,requirement,action,expected,status
+B01-1,B01,R9,Try worker merge without review,Merge blocked,untested
+B01-2,B01,R9,Push change after approval,Prior decision invalid,untested
+B02-1,B02,R6,Build on clean Linux twice,Record revisions and matching inputs,untested
+B02-2,B02,R6,Probe Windows toolchain,Record exact missing features and blockers,untested
+B03-1,B03,R1,Resize native window,Damage updates without clipping,untested
+B03-2,B03,R1,Move between scales,Pointer matches rendered target,untested
+B04-1,B04,R6,Replay fixed dataset,Same expected DOM and event log,untested
+B04-2,B04,R6,Interrupt slow stream,Cancellation observable without hanging,untested
+B05-1,B05,R7,Spawn measured child,Child included in memory totals,untested
+B05-2,B05,R7,Repeat idle sample,Raw trace identifies variance,untested
+B06-1,B06,R2,Click and type without reload,Document state persists,untested
+B06-2,B06,R2,Scroll long article,Incremental paint without screenshot loop,untested
+B07-1,B07,R5,Trace engine file and network access,Every route mapped to planned broker,untested
+B07-2,B07,R5,Inspect unsupported isolation path,Public mode remains disabled,untested
+B08-1,B08,R1,Navigate two local tabs and return,Correct page interactive and metrics captured,untested
+B08-2,B08,R1,Close while paint pending,No stale frame or crash,untested
+B09-1,B09,R2,Replay valid request,One terminal outcome,untested
+B09-2,B09,R2,Deliver obsolete generation,Ignored with bounded cleanup,untested
+B10-1,B10,R1,Switch themes and scale to 200 percent,Readable labels and stable layout,untested
+B10-2,B10,R1,Remove optional font from fixture,System fallback keeps Hindi legible,untested
+B11-1,B11,R1,Compose Hindi and edit selection,Characters committed once,untested
+B11-2,B11,R1,Cancel composition,Original text preserved,untested
+B12-1,B12,R2,Back forward reload redirect,History cursor correct,untested
+B12-2,B12,R2,Stop slow load then navigate,Old completion ignored,untested
+B13-1,B13,R3,Pin reorder reopen tab,Order and pinned state consistent,untested
+B13-2,B13,R3,Close dirty form then cancel,Input retained,untested
+B14-1,B14,R1,Open two tabs using shortcuts,Address matches selected page,untested
+B14-2,B14,R1,Press Escape in address editing,Original address and focus restored,untested
+B15-1,B15,R2,Find text then zoom and copy link,Match and URL correct,untested
+B15-2,B15,R2,Type partial query then cancel,No remote suggestions,untested
+B16-1,B16,R4,Restart two profiles,Stores isolated,untested
+B16-2,B16,R4,Interrupt schema upgrade,Last good data recoverable,untested
+B17-1,B17,R4,Simulate renderer exit,Other tabs remain usable,untested
+B17-2,B17,R4,Close private window then restart,No private history or saved tabs,untested
+B18-1,B18,R4,Import duplicates,Preview and deduplicate with consent,untested
+B18-2,B18,R4,Cancel clear history,All visits preserved,untested
+B19-1,B19,R3,Resize split and switch group,Both pages preserved,untested
+B19-2,B19,R3,Close one split pane,Survivor gets focus,untested
+B20-1,B20,R7,Apply low budget to idle tabs,Memory released and scroll restored,untested
+B20-2,B20,R7,Protect editing and audio tabs,Warn if no eligible tab,untested
+B21-1,B21,R4,Pause and resume fixture,Bytes match expected file,untested
+B21-2,B21,R4,Run out of space,Explain recovery without overwriting,untested
+B22-1,B22,R4,Change locale and print PDF,Preference persists and text readable,untested
+B22-2,B22,R4,Cancel print,No file created,untested
+B23-1,B23,R5,Load trusted local HTTPS,Expected origin and cache partition,untested
+B23-2,B23,R5,Invalid certificate,Fail closed without agent override,untested
+B24-1,B24,R5,Open cross-site frames,Separate permitted contexts,untested
+B24-2,B24,R5,Terminate one renderer,Other sites stay responsive,untested
+B25-1,B25,R5,Grant once then navigate,Access expires,untested
+B25-2,B25,R5,Disable blocking for one fixture,Other profiles unaffected,untested
+B26-1,B26,R6,Run pinned layout and JS suites,Results categorized and reproducible,untested
+B26-2,B26,R6,Render RTL nested grid,No clipped focus or reversed text,untested
+B27-1,B27,R6,Scroll large image grid,Damage and timing trace recorded,untested
+B27-2,B27,R6,Simulate device loss,Software fallback usable,untested
+B28-1,B28,R6,Seek open video and mute,Playback and audio state correct,untested
+B28-2,B28,R6,Revoke test microphone,Capture stops immediately,untested
+B29-1,B29,R1,Use screen reader through all controls,Names roles and order correct,untested
+B29-2,B29,R1,Use reduced motion at narrow width,No hidden actions or trapped focus,untested
+B30-1,B30,R6,Install test build and type with IME,Native navigation works,untested
+B30-2,B30,R6,Change monitor DPI,Focus and hit regions remain aligned,untested
+B31-1,B31,R6,Use Cmd shortcuts with VoiceOver,Correct active control announced,untested
+B31-2,B31,R6,Sleep and wake,Window restores without stale contents,untested
+B32-1,B32,R8,Select exactly two fixture tabs,Preview lists both and destination,untested
+B32-2,B32,R8,Revoke during read,No subsequent page data delivered,untested
+B33-1,B33,R8,Connect test client over stdio,Only granted commands advertised,untested
+B33-2,B33,R8,Request unselected tab,Denied without profile data,untested
+B34-1,B34,R8,Compare selected text at fixture endpoint,Only approved fields transmitted,untested
+B34-2,B34,R8,Local model unavailable,No silent cloud fallback,untested
+B35-1,B35,R8,Approve fixture form write once,One visible effect recorded,untested
+B35-2,B35,R8,Stop mid-task,Partial effects shown and no replay,untested
+B36-1,B36,R10,Enable theme add-on,Only declared colors change,untested
+B36-2,B36,R10,Disable extension,Commands and access disappear,untested
+B37-1,B37,R5,Inspect isolation and TLS evidence,Independent assessment accepted by Shrek,untested
+B37-2,B37,R5,Outstanding critical finding,Public release remains blocked,untested
+B38-1,B38,R9,Install clean package on claimed OS,Launch and corresponding source verified,untested
+B38-2,B38,R9,Use unsupported CPU,Clear refusal without crash,untested
+B39-1,B39,R9,Upgrade old test profile,Bookmarks and settings retained,untested
+B39-2,B39,R9,Reject invalid update,Known good version remains usable,untested
+B40-1,B40,R6,Run approved compatibility tasks,Every task graded per OS,untested
+B40-2,B40,R6,Task fails on one platform,Support claim restricted,untested
+B41-1,B41,R7,Run paired benchmark and soak,Stable budgets met with logs,untested
+B41-2,B41,R7,Disable AI and inspect idle,No provider calls or model process,untested
+B42-1,B42,R9,Rehearse release and rollback,Signed candidate and migration proof accepted,untested
+B42-2,B42,R9,Simulate severe regression,Distribution paused and owner notified,untested

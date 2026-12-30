@@ -1,0 +1,9 @@
+id,platform,hardware,coverage,stage,status
+D1,Ubuntu 24.04 x64,8 GB AVX2 integrated GPU 60 Hz,Wayland baseline and keyboard,P0,untested
+D2,Windows 11 x64,8 GB AVX2 integrated GPU laptop,125 and 150 percent scale NVDA Hindi IME,P0 feasibility,untested
+D3,macOS arm64,Apple silicon 8 GB Retina,VoiceOver trackpad install signing,P3,untested
+D4,Linux x64,4 GB AVX2 software graphics,X11 low memory and GPU fallback,P2,untested
+D5,Windows 11 x64,16 GB discrete GPU 120 Hz,touch high refresh dual monitors sleep,P3,untested
+D6,Linux arm64,8 GB Armv8.2 dot product,portability Orca and Wayland,P3,untested
+D7,Linux x64,older CPU without AVX2,installer must explain unsupported CPU,P5,untested
+D8,macOS x64,Intel Mac,unsupported unless proven provide clear guidance,P5,untested

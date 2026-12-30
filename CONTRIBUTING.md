@@ -1,0 +1,1 @@
+Read AGENTS.md and ops/EXECUTION.md. Obtain an issue lease from Shrek before changing files. State the user outcome, expected tests and affected paths. Include provenance for every imported file. Keep personal data out of issues. For sensitive reports see SECURITY.md.
