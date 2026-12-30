@@ -1,4 +1,4 @@
-name: B02 native DOM feasibility
+name: B02 native DOM development feasibility
 on:
   push:
     branches: [work/B02-jsdom-ci-proof]
@@ -21,11 +21,11 @@ jobs:
           root=$(mktemp -d "$RUNNER_TEMP/b02-jsdom.XXXXXXXX")
           mkdir "$root"/{home,pkg-cache,release,source,out}
           export HOME="$root/home" BLOOD_PKG_CACHE="$root/pkg-cache" TZ=UTC
-          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 BLOOD_CC=/usr/bin/clang-20
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 BLOOD_CC=/usr/bin/clang-20 BLOOD_JOBS=1 BLOOD_THREADS=1
           test -x "$BLOOD_CC"
           clang_dir=$(dirname "$(readlink -f "$BLOOD_CC")")
           export PATH="$clang_dir:$PATH"
-          clean_env=(env -i "PATH=$PATH" "HOME=$HOME" "BLOOD_PKG_CACHE=$BLOOD_PKG_CACHE" "TZ=$TZ" "GIT_TERMINAL_PROMPT=0" "GIT_CONFIG_NOSYSTEM=1" "BLOOD_CC=$BLOOD_CC")
+          clean_env=(env -i "PATH=$PATH" "HOME=$HOME" "BLOOD_PKG_CACHE=$BLOOD_PKG_CACHE" "TZ=$TZ" "GIT_TERMINAL_PROMPT=0" "GIT_CONFIG_NOSYSTEM=1" "BLOOD_CC=$BLOOD_CC" "BLOOD_JOBS=$BLOOD_JOBS" "BLOOD_THREADS=$BLOOD_THREADS")
           test "$(uname -m)" = x86_64
           cat /etc/os-release
           df -h "$root"
@@ -84,7 +84,7 @@ jobs:
               for line in pathlib.Path('/proc/meminfo').read_text().splitlines():
                   if line.startswith('MemAvailable:'): return int(line.split()[1])
               raise RuntimeError('MemAvailable unknown')
-          env = {k: os.environ[k] for k in ('PATH', 'HOME', 'BLOOD_PKG_CACHE', 'BLOOD_CC', 'TZ', 'GIT_TERMINAL_PROMPT', 'GIT_CONFIG_NOSYSTEM')}
+          env = {k: os.environ[k] for k in ('PATH', 'HOME', 'BLOOD_PKG_CACHE', 'BLOOD_CC', 'TZ', 'GIT_TERMINAL_PROMPT', 'GIT_CONFIG_NOSYSTEM', 'BLOOD_JOBS', 'BLOOD_THREADS')}
           if memory_kib() <= 5*1024**2 or shutil.disk_usage(root).free < 4*1024**3:
               raise SystemExit('preflight resource guard')
           start = time.monotonic(); minimum = memory_kib(); reason = None
@@ -113,8 +113,10 @@ jobs:
           PY
           python3 "$root/out/guard.py" 900 "$root" "$root/out/check.log" "$blood" check jsdom.main
           check_lock
-          python3 "$root/out/guard.py" 1200 "$root" "$root/out/build.log" "$blood" build jsdom.main --frozen -o "$root/out/jsdom"
+          python3 "$root/out/guard.py" 1200 "$root" "$root/out/build.log" "$blood" build jsdom.main --dev --frozen -o "$root/out/jsdom-dev"
           check_lock
+          test -x "$root/out/jsdom-dev"
+          file "$root/out/jsdom-dev"
           cat > "$root/out/setup.js" <<'JS'
           const proofRoot = document.getElementById('root');
           const proofNode = document.createElement('p');
@@ -127,7 +129,7 @@ jobs:
           currentNode.textContent = 'changed';
           JSON.stringify([document.querySelectorAll('#proof').length, currentNode.textContent, currentNode.parentNode.id]);
           JS
-          "${clean_env[@]}" timeout 30 "$root/out/jsdom" 1 "$root/out/setup.js" "$root/out/work.js" > "$root/out/result.tsv"
+          "${clean_env[@]}" timeout 30 "$root/out/jsdom-dev" 1 "$root/out/setup.js" "$root/out/work.js" > "$root/out/result.tsv"
           python3 - "$root/out/result.tsv" <<'PY'
           import json, pathlib, sys
           lines = pathlib.Path(sys.argv[1]).read_text().splitlines()
@@ -136,5 +138,5 @@ jobs:
           assert int(ns) > 0 and int(gc) >= 0, lines
           result = json.loads(json.loads(encoded))
           assert result == [1, 'changed', 'root'], (result, lines)
-          print(json.dumps({'ns': int(ns), 'gc_ns': int(gc), 'result': result, 'scope': 'pinned offline DOM feasibility, not product acceptance'}))
+          print(json.dumps({'ns': int(ns), 'gc_ns': int(gc), 'result': result, 'scope': 'pinned offline development-mode DOM feasibility, not release/product acceptance'}))
           PY
