@@ -1,0 +1,120 @@
+namespace surface_probe
+
+// B03 surface probe. Window: one native ui.Window (Wayland xdg-shell or X11) rendered by Blood ui.
+// Surface: a magenta 4 pt frame around a COLS x ROWS grid of Fill cells, so every edge of the
+// presented frame must show the frame colour after any resize; clipping or a stale frame shows
+// another colour there. Pointer: each cell is a click target that logs its index, so a test can
+// press at a known logical point and compare the hit with the cell drawn under that point.
+// All coordinates are logical points; the host converts physical pixels once at its edge.
+
+pub const COLS: u32 = 4u32
+pub const ROWS: u32 = 3u32
+pub const FRAME_PT: f32 = 4.0
+
+@derive(Copy, Eq) enum Msg { Hit { ix: u32 }, Quit }
+@derive(Copy) struct Probe { hits: u32 = 0u32, last: u32 = 0u32 }
+
+/// Distinct opaque sRGB colour for cell `ix` (r, g, b). Never magenta, the frame colour.
+pub fn cell_rgb(ix: u32) -> (u8, u8, u8) {
+    match ix % 12u32 {
+        0u32 => (230u8, 25u8, 75u8)
+        1u32 => (60u8, 180u8, 75u8)
+        2u32 => (255u8, 225u8, 25u8)
+        3u32 => (0u8, 130u8, 200u8)
+        4u32 => (245u8, 130u8, 48u8)
+        5u32 => (70u8, 240u8, 240u8)
+        6u32 => (128u8, 0u8, 0u8)
+        7u32 => (210u8, 245u8, 60u8)
+        8u32 => (0u8, 128u8, 128u8)
+        9u32 => (170u8, 110u8, 40u8)
+        10u32 => (0u8, 0u8, 128u8)
+        _ => (128u8, 128u8, 128u8)
+    }
+}
+
+fn draw(s: Probe, mut v: ui.View<Msg>) {
+    v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.Quit)
+    let frame = v.style(ui.Style { bg: .Some(ui.Color.srgb(255u8, 0u8, 255u8, 1.0)), pad: ui.Insets.all(FRAME_PT) })
+    v.col("frame", ui.Box { w: .Fill, h: .Fill, gap: 0.0, style: frame }) { mut v =>
+        for r in 0u32..ROWS {
+            v.row("row${r}", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+                for c in 0u32..COLS {
+                    let ix = r * COLS + c
+                    let (cr, cg, cb) = cell_rgb(ix)
+                    let st = v.style(ui.Style { bg: .Some(ui.Color.srgb(cr, cg, cb, 1.0)) })
+                    v.rect("cell${ix}", ui.Box { w: .Fill, h: .Fill, style: st })
+                    v.on_click(Msg.Hit { ix: ix })
+                }
+            }
+        }
+    }
+}
+
+fn on(mut s: Probe, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match msg {
+        .Hit { ix } => {
+            s.hits += 1u32
+            s.last = ix
+        }
+        .Quit => cmds.quit()
+    }
+    cmds
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    provide { ui.WindowHost } { run() }
+}
+
+fn run() -> u8 needs { ui.WindowHost, std.sys.Stdio } {
+    let sh = ui.Window.open(640.0, 400.0, "Blowser B03 surface probe", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {})
+    if !sh.is_open() {
+        std.sys.Stdio.eprintln("B03 OPEN failed: no native window (ui.Window.open)")
+        return 2u8
+    }
+    std.sys.Stdio.eprintln("B03 OPEN ok")
+    let app = Probe {}
+    let w = ui.Scene.open<Msg>(64, 640.0, 400.0)
+    let zero = ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 }
+    let ev: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(16, zero)
+    let text = ui.OutlineText { advance: 8.5 }
+    let logged_hits = 0u32
+    let last_pw = 0u32
+    let last_ph = 0u32
+    let frames = 0u64
+    let open = true
+    while open {
+        for i in 0u64..16u64 { ev[i] = zero }
+        open = {
+            let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev, 0u64, 16u64)
+            sh.poll_inputs_with(12u64, mut into, mut w, mut app, text, draw, on)
+        }
+        for i in 0u64..16u64 {
+            let e = ev[i]
+            if e.kind == 2u32 {
+                std.sys.Stdio.eprintln("B03 RESIZE w16=${e.a} h16=${e.b}")
+            } else if e.kind == 4u32 {
+                std.sys.Stdio.eprintln("B03 DOWN x16=${e.a} y16=${e.b}")
+            }
+        }
+        if app.hits != logged_hits {
+            logged_hits = app.hits
+            std.sys.Stdio.eprintln("B03 HIT ix=${app.last} n=${app.hits}")
+        }
+        if open {
+            let kind = w.step_with(app, mut sh, text, draw)
+            if !(kind is ui.engine.FrameKind.Idle) {
+                let _ = sh.present(mut w, kind, w.wants_frame())
+                frames += 1u64
+                let px = sh.pixel_size()
+                if px.w != last_pw || px.h != last_ph {
+                    last_pw = px.w
+                    last_ph = px.h
+                    std.sys.Stdio.eprintln("B03 FRAME n=$frames pw=${px.w} ph=${px.h}")
+                }
+            }
+        }
+    }
+    sh.close()
+    std.sys.Stdio.eprintln("B03 CLOSED frames=$frames")
+    0u8
+}
