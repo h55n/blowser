@@ -98,12 +98,15 @@ priv fn bounded(v: f32, limit: u64) -> u64 {
     if n > limit { limit } else { n }
 }
 
-priv fn ink_region(pixels: buf<u8>, pw: u64, ph: u64, r: ui.Rect) -> bool {
+priv fn ink_region(pixels: buf<u8>, pw: u64, ph: u64, label: str, rect: Option<ui.Rect>) -> bool needs { std.sys.Stdio } {
+    let .Some(r) = rect else { std.sys.Stdio.eprintln("chrome region=$label missing key"); return false }
+    std.sys.Stdio.eprintln("chrome region=$label rect logical x=${r.x} y=${r.y} w=${r.w} h=${r.h}")
     let x0 = bounded(r.x * 2.0, pw)
     let x1 = bounded((r.x + r.w) * 2.0, pw)
     let y0 = bounded(r.y * 2.0, ph)
     let y1 = bounded((r.y + r.h) * 2.0, ph)
-    if x0 >= x1 || y0 >= y1 { return false }
+    std.sys.Stdio.eprintln("chrome region=$label bounds physical x0=$x0 y0=$y0 x1=$x1 y1=$y1")
+    if x0 >= x1 || y0 >= y1 { std.sys.Stdio.eprintln("chrome region=$label empty clipped rectangle"); return false }
     let dark: u64 = 0
     let pale: u64 = 0
     for y in y0..y1 {
@@ -116,31 +119,52 @@ priv fn ink_region(pixels: buf<u8>, pw: u64, ph: u64, r: ui.Rect) -> bool {
             if b > 220 && g > 220 && red > 220 { pale += 1 }
         }
     }
+    std.sys.Stdio.eprintln("chrome region=$label dark=$dark pale=$pale min_each=16")
+    if dark < 16 || pale < 16 { std.sys.Stdio.eprintln("chrome region=$label ink/pale threshold failed") }
     dark >= 16 && pale >= 16
 }
 
-priv fn verify_frame(w: ui.Scene<Msg>, sh: ui.Window) -> bool needs { ui.WindowHost } {
+priv fn verify_frame(w: ui.Scene<Msg>, sh: ui.Window, label: str) -> bool needs { ui.WindowHost, std.sys.Stdio } {
     let size = sh.pixel_size()
-    if size.w.to_u64() != W * 2 || size.h.to_u64() != H * 2 { return false }
+    let pw = size.w.to_u64()
+    let ph = size.h.to_u64()
     let total = size.byte_len()
+    std.sys.Stdio.eprintln("chrome frame=$label physical width=$pw height=$ph expected_width=1920 expected_height=1200 total=$total")
+    if pw != W * 2 || ph != H * 2 { std.sys.Stdio.eprintln("chrome frame=$label dimension mismatch; read skipped"); return false }
     let pixels: buf<u8> = std.buf.filled<u8>(total, 0u8)
     let got = {
         let dst: [u8] = std.buf.slice_u8_mut(mut pixels, 0, total)
         sh.read_pixels(mut dst)
     }
-    if got != total { return false }
+    std.sys.Stdio.eprintln("chrome frame=$label read_pixels=$got total=$total")
+    if got != total { std.sys.Stdio.eprintln("chrome frame=$label incomplete readback"); return false }
     let root = ui.key("root")
-    let .Some(a) = w.rect_of(root.child("tabs").child("tab-a")) else { return false }
-    let .Some(b) = w.rect_of(root.child("tabs").child("tab-b")) else { return false }
-    let .Some(address) = w.rect_of(root.child("toolbar").child("address")) else { return false }
-    let .Some(title) = w.rect_of(root.child("surface").child("heading")) else { return false }
-    if a.x + a.w > b.x || address.w < 100.0 || a.y + a.h > address.y || address.y + address.h > title.y { return false }
-    let pw = size.w.to_u64()
-    let ph = size.h.to_u64()
-    ink_region(pixels, pw, ph, a) && ink_region(pixels, pw, ph, b) && ink_region(pixels, pw, ph, address) && ink_region(pixels, pw, ph, title)
+    let a_rect = w.rect_of(root.child("tabs").child("tab-a"))
+    let b_rect = w.rect_of(root.child("tabs").child("tab-b"))
+    let field_rect = w.rect_of(root.child("toolbar").child("address"))
+    let title_rect = w.rect_of(root.child("surface").child("heading"))
+    let a_ok = ink_region(pixels, pw, ph, "tab-a", a_rect)
+    let b_ok = ink_region(pixels, pw, ph, "tab-b", b_rect)
+    let field_ok = ink_region(pixels, pw, ph, "address", field_rect)
+    let title_ok = ink_region(pixels, pw, ph, "heading", title_rect)
+    let .Some(a) = a_rect else { return false }
+    let .Some(b) = b_rect else { return false }
+    let .Some(address) = field_rect else { return false }
+    let .Some(title) = title_rect else { return false }
+    let tab_a_right = a.x + a.w
+    let tab_a_bottom = a.y + a.h
+    let address_bottom = address.y + address.h
+    std.sys.Stdio.eprintln("chrome frame=$label expected tab-a-right=$tab_a_right <= tab-b-left=${b.x}; address-width=${address.w} >= 100; tab-a-bottom=$tab_a_bottom <= address-top=${address.y}; address-bottom=$address_bottom <= heading-top=${title.y}")
+    if tab_a_right > b.x || address.w < 100.0 || tab_a_bottom > address.y || address_bottom > title.y {
+        std.sys.Stdio.eprintln("chrome frame=$label geometry threshold failed")
+        return false
+    }
+    let result = a_ok && b_ok && field_ok && title_ok
+    std.sys.Stdio.eprintln("chrome frame=$label regions_ok=$result")
+    result
 }
 
-priv fn run() -> u8 needs { ui.WindowHost } {
+priv fn run() -> u8 needs { ui.WindowHost, std.sys.Stdio } {
     let sh = ui.Window.open(W.to_f32(), H.to_f32(), "Blowser native chrome qualification", ui.tokens.Theme.Light, ui.SurfaceMode.Standard {})
     if !sh.is_open() { return 2 }
     defer sh.close()
@@ -153,7 +177,7 @@ priv fn run() -> u8 needs { ui.WindowHost } {
     let first = w.step_with(s, mut sh, text, draw)
     if first is ui.engine.FrameKind.Idle { return 5 }
     let _ = sh.present_offscreen(mut w, first, w.wants_frame())
-    if !verify_frame(w, sh) { return 6 }
+    if !verify_frame(w, sh, "first") { return 6 }
     let _ = sh.present(mut w, first, w.wants_frame())
     w.input_with(mut s, .Activate { id: ui.key("root").child("tabs").child("tab-b") }, draw, on)
     if blowser.chrome.selection(s.panel).id != 2 || blowser.chrome.address(s.panel) != "fixture:bravo" { return 7 }
@@ -166,9 +190,9 @@ priv fn run() -> u8 needs { ui.WindowHost } {
     let second = w.step_with(s, mut sh, text, draw)
     if second is ui.engine.FrameKind.Idle { return 11 }
     let _ = sh.present_offscreen(mut w, second, w.wants_frame())
-    if !verify_frame(w, sh) { return 12 }
+    if !verify_frame(w, sh, "second") { return 12 }
     let _ = sh.present(mut w, second, w.wants_frame())
     0u8
 }
 
-pub fn main() -> u8 { provide { ui.WindowHost } { run() } }
+pub fn main() -> u8 needs { std.sys.Stdio } { provide { ui.WindowHost } { run() } }

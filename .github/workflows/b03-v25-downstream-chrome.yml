@@ -291,8 +291,8 @@ jobs:
           python3 "$root/out/extract.py" tar "$root/owned-probe.tar" "$root/source"
           project="$root/source/$owned"
           cat > "$root/out/owned-source.sha256" <<'HASH'
-          eccfbad322fec2b004e06cfd7493dc52c8cf0eb99d207ba781706317fe4d22f6  native/main.blood
-          2ed78ea2449d45f831c1655a374ef9a274b660aa98f62652a47ec7b0a6b2d332  native/package.blood
+          8aa712ad1c24cb290b3f94a72e877d3810f22d5d70d69f70e9cf5b96726c5c63  native/main.blood
+          84bb79022b8ab71219dd1a637df6ab7ffbd64909e2ef87ed5db087e45c98b5bd  native/package.blood
           c2a8e499acb4e2fabf4670edaf3529e25720c4c425d0c1943cad0b9872dc61ff  pure/chrome.blood
           9bfc1c690ae5f2200718999b6114f2164b6dc97439e02b4e833d054f99b31c86  pure/chrome_tests.blood
           012d74fed9483b06fae21ea6be2c7a54132bb6d90cfe145b2108d428a270daf1  pure/package.blood
@@ -301,6 +301,8 @@ jobs:
           HASH
           verify_owned() { (cd "$project" && sha256sum -c "$root/out/owned-source.sha256"); }
           verify_owned
+          grep -Fx '    caps: [.Stdio]' "$project/native/package.blood"
+          printf '%s\n' 'Owned synthetic fixture only: Stdio for diagnostic stderr; no network, file, or new dependency grants'
           printf '%s\n' 'wgpu-native immutable release source commit 6aed50955d934ac36049ba8d002034841633ae02; MIT OR Apache-2.0; private qualification only'
           wgpu_asset=wgpu-linux-x86_64-release.zip
           "${clean_env[@]}" curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 180 --max-filesize 67108864 --output "$root/$wgpu_asset" "https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/$wgpu_asset"
