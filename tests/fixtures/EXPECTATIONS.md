@@ -1,4 +1,4 @@
-# Local fixture contract (B04 HTTP slice)
+# Local fixture contract (B04 HTTP, media and TLS slices)
 
 Test-only stdlib Python server, not part of Blowser or its runtime. Start `python3 -I tests/fixtures/server.py --port 0` and use the printed `127.0.0.1` URL. Stop with Ctrl+C. Run `python3 -I tests/cases/B04/test_server.py -v` for the HTTP harness. No external traffic, filesystem reads by URL, real data, credentials or user profiles. Only fixed GET bodies; unknown routes return 404 and POST returns 405. The single-request fixture server caps each slow response at 60 chunks with 50 ms pacing, plus socket timeout. Use local disposable profiles only. Date headers and runtime timings are not deterministic fixture data.
 
@@ -15,6 +15,14 @@ Test-only stdlib Python server, not part of Blowser or its runtime. Start `pytho
 | `/svg` | amber rectangle and blue circle | 100×60 viewport | complete |
 | `/redirect` | Local field notes after navigation | #next in destination | 302 location /article, then article GET |
 | `/download` | fixture.txt, exact fixed UTF-8 bytes | native SaveFile workflow later | attachment response |
+| `/media` | Local video; muted controls | 160×160 video element | fixed local WebM GET |
+| `/media/sample.webm` | Four synthetic VP8 frames, red then blue; 550 bytes | no seek index; seeking not promised | 200 full / 206 bounded start-offset ranges / 416 unsupported or invalid ranges |
 | `/slow` | fixed repeated lines | navigation abort handled by engine later | started then connection_closed, no complete on tested abort |
 
-HTTP-harness observations do not establish browser DOM, persistent JS, focus, geometry, engine cancellation, isolation, or device acceptance. Local-only TLS fixture with scoped trust and tiny open-codec video are pending. Do not mark B04-1/B04-2 passed until Shrek review and actual engine evidence.
+HTTP-harness observations do not establish browser DOM, persistent JS, focus, geometry, engine cancellation, isolation, or device acceptance. Local-only TLS and open-codec media transport are implemented as test fixtures; actual browser playback, geometry, certificate handling, and seeking remain unverified. Do not mark B04-1/B04-2 passed until Shrek review and actual engine evidence.
+
+## Supplemental transport tests
+
+Run `python3 -I tests/cases/B04/test_media.py -v` and `python3 -I tests/cases/B04/test_tls.py -v`. The original corpus and index stay byte-identical; open the new media route directly. The WebM fixture is generated from original solid-color pixels, silent, 16×16, 2 fps, four frames, SHA-256 `19ce562746c4cdb99f2a75db2b23a802f0c6f83ef32adf7f3e6863e3410bcc5e`. Its embedded bytes are first-party fixture data. The range parser deliberately supports only bounded single start-offset ranges; it is not a full HTTP implementation. The TLS test uses a fresh one-day self-signed loopback certificate from local OpenSSL, trusts only that fixture certificate, rejects untrusted and mismatched hostnames, and confirms recovery. It never modifies system trust or exports the disposable private key. The test fixture uses Python/OpenSSL, not the Blood browser TLS runtime.
+
+Independent runner evidence: exact previous PR 46 head server returned 404 on both new media tests (redirect passed). Candidate 3/3 media, 2/2 TLS, 3/3 original fixture tests passed. Existing tests and old index are unchanged. No actual browser playback or TLS acceptance claim.

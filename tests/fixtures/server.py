@@ -4,6 +4,8 @@ from html import escape
 from time import sleep
 import argparse
 import json
+import re
+from base64 import b64decode
 
 def page(title, body):
     return ('<!doctype html><html lang="en"><meta charset="utf-8"><title>'
@@ -26,11 +28,13 @@ paths = {
     '/svg':page('SVG fixture','<svg id="graphic" xmlns="http://www.w3.org/2000/svg" width="100" height="60"><rect width="100" height="60" fill="#e3a35f"/><circle cx="50" cy="30" r="20" fill="#234d87"/></svg>'),
 }
 paths['/'] = page('Fixture index','<h1>Fixture index</h1>'+''.join(f'<p><a href="{p}">{p[1:]}</a></p>' for p in paths)+'<a href="/redirect">Redirect</a> <a href="/download">Download</a> <a href="/slow">Slow stream</a>')
+paths['/media']=page('Local video','<h1>Local video</h1><video id="clip" width="160" height="160" controls muted preload="metadata" src="/media/sample.webm"></video>')
 images = {
     '/image/amber.svg':b'<svg xmlns="http://www.w3.org/2000/svg" width="80" height="60"><rect width="80" height="60" fill="#e3a35f"/></svg>',
     '/image/blue.svg':b'<svg xmlns="http://www.w3.org/2000/svg" width="80" height="60"><circle cx="40" cy="30" r="25" fill="#234d87"/></svg>',
 }
 download=b'Blowser local sample\n001,amber\n002,blue\n'
+video=b64decode('GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwH/////////EU2bdKtNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIG7TbuMU6uEElTDZ1OsggEI7AEAAAAAAABoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmlSrXsYMPQkBNgIRMYXZmV0GETGF2ZhZUrmvIrgEAAAAAAAA/14EBc8WIAAAAAAAAAAGcgQAitZyDdW5kiIEAhoVWX1ZQOIOBASPjg4QdzWUA4JCwgRC6gRCagQJVsIRVuYEBElTDZ6xzc6ljwItjxYgAAAAAAAAAAWfImEWjh0VOQ09ERVJEh4tMYXZjIGxpYnZweB9DtnVAl+eBAKO9gQAAgPACAJ0BKhAAEAAARwiFhYiFhIgCAgJ1qgP4A/oCDU0YAP79bvP/45k3MMT/jm3/8WE8DijI//FRAKOVgQH0ALEBAAEQEAAYABhYL/QACAAAo7yBA+iAsAIAnQEqEAAQAABHCIWFiIWEiAICAnWqA/gCDP0oAP7/TRL//FhX8WFfxYV/8WFf/PzO7cX85gAfQ7Z1m+eCBdyjlYEAAACxAQABEBAAGAAYWC/0AAgAAA==',validate=True)
 chunk=b'local fixture stream\n'*128
 CHUNKS=60
 
@@ -54,6 +58,21 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
         self.close_connection=True
+    def video_response(self):
+        total=len(video)
+        requested=self.headers.get('Range')
+        if requested is None:
+            self.reply(200,video,'video/webm',(('Accept-Ranges','bytes'),))
+        else:
+            match=re.fullmatch(r'bytes=([0-9]{1,5})-([0-9]{0,5})',requested)
+            start=int(match[1]) if match else total
+            end=min(int(match[2]),total-1) if match and match[2] else total-1
+            if start>=total or end<start:
+                self.reply(416,b'','video/webm',(('Content-Range',f'bytes */{total}'),))
+                self.event('/media/sample.webm','range_refused')
+                return
+            self.reply(206,video[start:end+1],'video/webm',(('Accept-Ranges','bytes'),('Content-Range',f'bytes {start}-{end}/{total}')))
+        self.event('/media/sample.webm','complete')
     def do_GET(self):
         route=self.path
         try:
@@ -61,6 +80,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200,paths[route]); self.event(route,'complete')
             elif route in images:
                 self.reply(200,images[route],'image/svg+xml'); self.event(route,'complete')
+            elif route=='/media/sample.webm':
+                self.video_response()
             elif route=='/redirect':
                 self.reply(302,b'',headers=(('Location','/article'),)); self.event(route,'redirect')
             elif route=='/download':
@@ -79,7 +100,7 @@ class Handler(BaseHTTPRequestHandler):
             else: self.reply(404,b'Unknown fixture','text/plain')
         except (BrokenPipeError,ConnectionResetError,TimeoutError):
             self.close_connection=True
-            if route in paths or route in images or route in ('/slow','/redirect','/download'):
+            if route in paths or route in images or route in ('/slow','/redirect','/download','/media/sample.webm'):
                 self.event(route,'connection_closed')
     def do_POST(self):
         self.reply(405,b'Only fixed GET fixtures','text/plain')
