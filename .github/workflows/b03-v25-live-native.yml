@@ -1,0 +1,585 @@
+name: B03 v25 live owned XCB synthetic qualification
+on:
+  push:
+    branches: [work/B03-v25-live-native-proof]
+    paths: [.github/workflows/b03-v25-live-native.yml, tests/cases/B03/v25_live_probe/**]
+permissions:
+  contents: read
+concurrency:
+  group: b03-v25-live-native-proof
+  cancel-in-progress: false
+jobs:
+  proof:
+    if: github.repository == 'h55n/blowser' && github.ref == 'refs/heads/work/B03-v25-live-native-proof'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Verify signed dependencies and run owned live native chrome
+        id: proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$(uname -m)" = x86_64
+          root=$(mktemp -d "$RUNNER_TEMP/b03-v25-live.XXXXXXXX")
+          mkdir "$root"/{home,pkg-cache,object-cache,database,release,source,wgpu,out,xdg}
+          export HOME="$root/home" BLOOD_PKG_CACHE="$root/pkg-cache" BLOOD_OBJ_CACHE="$root/object-cache"
+          export XDG_RUNTIME_DIR="$root/xdg" TZ=UTC LC_ALL=C BLOOD_JOBS=1 BLOOD_THREADS=1
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 BLOOD_TOOLCHAIN_AUTO=0
+          export BLOOD_CC="$root/wgpu-cc"
+          export PATH="$root/release:/usr/bin:/bin"
+          clean_env=(env -i "PATH=$PATH" "HOME=$HOME" "BLOOD_PKG_CACHE=$BLOOD_PKG_CACHE" "BLOOD_OBJ_CACHE=$BLOOD_OBJ_CACHE" "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" "TZ=$TZ" "LC_ALL=$LC_ALL" "BLOOD_JOBS=$BLOOD_JOBS" "BLOOD_THREADS=$BLOOD_THREADS" "GIT_TERMINAL_PROMPT=0" "GIT_CONFIG_NOSYSTEM=1" "BLOOD_CC=$BLOOD_CC" "BLOOD_TOOLCHAIN_AUTO=$BLOOD_TOOLCHAIN_AUTO")
+          cat /etc/os-release
+          grep -Fx 'VERSION_ID="24.04"' /etc/os-release
+          df -h "$root"
+          head -3 /proc/meminfo
+          cat > "$root/out/metrics.py" <<'PY'
+          import json, os, pathlib, shutil, stat, subprocess, sys
+          root = pathlib.Path(sys.argv[1]); label = sys.argv[2]
+          def logical(p):
+              if p.is_file() and not p.is_symlink(): return p.stat().st_size
+              total = 0
+              if p.is_dir() and not p.is_symlink():
+                  for base, dirs, files in os.walk(p, followlinks=False):
+                      dirs[:] = [d for d in dirs if not (pathlib.Path(base)/d).is_symlink()]
+                      for f in files:
+                          q = pathlib.Path(base)/f
+                          s = q.lstat()
+                          if stat.S_ISREG(s.st_mode): total += s.st_size
+              return total
+          result = {}
+          for name in ('blood-0.0.25-linux-x86_64.tar.gz','release','project.git','owned-probe.tar','source','wgpu-linux-x86_64-release.zip','wgpu','pkg-cache','object-cache','database','out'):
+              p = root/name
+              if p.exists():
+                  result[name] = {'du_allocated_bytes':int(subprocess.check_output(['du','-B1','-s',str(p)],text=True).split()[0]),'logical_regular_file_bytes':logical(p)}
+              else: result[name] = None
+          print(json.dumps({'stage':label,'disk':result,'free_bytes':shutil.disk_usage(root).free},sort_keys=True),flush=True)
+          PY
+          python3 "$root/out/metrics.py" "$root" initial
+          trap 'rc=$?; set +e; python3 "$root/out/metrics.py" "$root" final; metrics_rc=$?; if test "$rc" = 0 && test "$metrics_rc" != 0; then rc=$metrics_rc; fi; exit "$rc"' EXIT
+          cat > "$root/out/extract.py" <<'PY'
+          import pathlib, stat, sys, tarfile, zipfile
+          mode, archive, dst = sys.argv[1:]
+          names = set(); total = 0
+          def check(name, size):
+              global total
+              p = pathlib.PurePosixPath(name)
+              if not name or p.is_absolute() or '..' in p.parts or '\\' in name or pathlib.PureWindowsPath(name).drive or str(p) in names:
+                  raise ValueError(f'Unexpected archive path: {name!r}')
+              names.add(str(p)); total += size
+              if len(names)>200000 or total>2*1024**3: raise ValueError('Archive expansion bound exceeded')
+          if mode == 'tar':
+              with tarfile.open(archive,'r:*') as f:
+                  entries=f.getmembers()
+                  for e in entries:
+                      if not (e.isfile() or e.isdir()): raise ValueError(f'Unexpected tar type: {e.name!r}')
+                      check(e.name,e.size)
+                  f.extractall(dst,members=entries,filter='data')
+          elif mode == 'zip':
+              with zipfile.ZipFile(archive) as f:
+                  for e in f.infolist():
+                      kind=stat.S_IFMT(e.external_attr >> 16)
+                      if kind not in (0, stat.S_IFREG, stat.S_IFDIR): raise ValueError(f'Unexpected zip type: {e.filename!r}')
+                      if (kind==stat.S_IFDIR and not e.is_dir()) or (kind==stat.S_IFREG and e.is_dir()): raise ValueError(f'Inconsistent directory: {e.filename!r}')
+                      check(e.filename,e.file_size)
+                  if f.testzip() is not None: raise ValueError('Invalid zip CRC')
+                  f.extractall(dst)
+          else: raise ValueError(mode)
+          print(f'Verified archive paths: {len(names)}; expanded payload bytes: {total}')
+          PY
+          # New /tmp path allows the real _apt sandbox to traverse its public package cache.
+          test -r /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          test -s /etc/ssl/certs/ca-certificates.crt
+          apt_root=$(mktemp -d /tmp/b02-apt.XXXXXXXX)
+          mkdir -p "$apt_root/lists/partial" "$apt_root/archives/partial"
+          chmod 0755 "$apt_root" "$apt_root/lists" "$apt_root/archives"
+          sudo -n chown root:root "$apt_root" "$apt_root/lists" "$apt_root/archives"
+          sudo -n chown _apt:root "$apt_root/lists/partial" "$apt_root/archives/partial"
+          sudo -n chmod 0700 "$apt_root/lists/partial" "$apt_root/archives/partial"
+          cat > "$root/out/ubuntu.sources" <<'APT'
+          Types: deb
+          URIs: https://archive.ubuntu.com/ubuntu
+          Suites: noble noble-updates
+          Components: main universe
+          Architectures: amd64
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+
+          Types: deb
+          URIs: https://security.ubuntu.com/ubuntu
+          Suites: noble-security
+          Components: main universe
+          Architectures: amd64
+          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+          APT
+          sudo -n install -m 0644 "$root/out/ubuntu.sources" "$apt_root/ubuntu.sources"
+          apt-config shell sandbox APT::Sandbox::User | grep -Fx "sandbox='_apt'"
+          for dir in /tmp "$apt_root" "$apt_root/lists" "$apt_root/archives"; do sudo -n -u _apt test -x "$dir"; done
+          for dir in "$apt_root/lists/partial" "$apt_root/archives/partial"; do sudo -n -u _apt test -w "$dir"; done
+          sudo -n -u _apt test -r "$apt_root/ubuntu.sources"
+          printf '%s\n' 'Verified _apt user traverses new public APT staging directories'
+          apt_opts=(-o "Dir::Etc::sourcelist=$apt_root/ubuntu.sources" -o Dir::Etc::sourceparts=- -o "Dir::State::lists=$apt_root/lists" -o "Dir::Cache::archives=$apt_root/archives" -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache= -o APT::Update::Error-Mode=any -o Acquire::AllowInsecureRepositories=false -o Acquire::AllowDowngradeToInsecureRepositories=false -o Acquire::Check-Valid-Until=true -o APT::Get::AllowUnauthenticated=false)
+          packages=(clang-19=1:19.1.1-1ubuntu1~24.04.2 libwayland-dev libxcb1-dev libxcb-randr0-dev libxkbcommon-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev libvulkan1 mesa-vulkan-drivers fonts-dejavu-core fontconfig vulkan-tools xvfb xauth xdotool x11-apps)
+          cat > "$root/out/aptguard.py" <<'PY'
+          import json,os,pathlib,resource,shutil,signal,subprocess,sys,time
+          limit=int(sys.argv[1]); apt_root=pathlib.Path(sys.argv[2]); work_root=pathlib.Path(sys.argv[3]); cmd=sys.argv[4:]
+          def available():
+              for line in pathlib.Path('/proc/meminfo').read_text().splitlines():
+                  if line.startswith('MemAvailable:'): return int(line.split()[1])
+              raise RuntimeError('MemAvailable unknown')
+          if available()<=5*1024**2 or min(shutil.disk_usage(p).free for p in (apt_root,work_root))<4*1024**3:
+              raise SystemExit('APT preflight resource guard')
+          env={'PATH':'/usr/sbin:/usr/bin:/sbin:/bin','HOME':'/root','LC_ALL':'C','DEBIAN_FRONTEND':'noninteractive'}
+          start=time.monotonic(); minimum=available(); reason=None
+          proc=subprocess.Popen(cmd,env=env,start_new_session=True)
+          try:
+              while proc.poll() is None:
+                  now=available(); minimum=min(minimum,now)
+                  if now<2*1024**2: reason='APT memory guard'
+                  elif min(shutil.disk_usage(p).free for p in (apt_root,work_root))<2*1024**3: reason='APT disk guard'
+                  elif time.monotonic()-start>limit: reason='APT timeout'
+                  if reason: break
+                  time.sleep(.25)
+          finally:
+              if proc.poll() is None:
+                  try: os.killpg(proc.pid,signal.SIGTERM)
+                  except ProcessLookupError: pass
+                  try: proc.wait(timeout=8)
+                  except subprocess.TimeoutExpired:
+                      try: os.killpg(proc.pid,signal.SIGKILL)
+                      except ProcessLookupError: pass
+                      proc.wait()
+          receipt={'exit':proc.wait(),'elapsed_seconds':round(time.monotonic()-start,3),'min_system_available_kib':minimum,'max_child_rss_kib':resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss,'stop_reason':reason}
+          print(json.dumps(receipt),flush=True)
+          raise SystemExit(0 if receipt['exit']==0 and reason is None else 1)
+          PY
+          run_apt() {
+            local seconds=$1 log=$2; shift 2
+            sudo -n /usr/bin/python3 "$root/out/aptguard.py" "$seconds" "$apt_root" "$root" /usr/bin/apt-get "${apt_opts[@]}" "$@" 2>&1 | tee "$log"
+            if grep -Eiq '(unsandboxed as root|sandbox.*(_apt|permission denied)|(_apt|permission denied).*sandbox)' "$log"; then echo 'APT sandbox warning refused' >&2; exit 1; fi
+          }
+          run_apt 180 "$root/out/apt-update.log" update
+          run_apt 120 "$root/out/apt-plan.txt" -s --no-remove --no-install-recommends install "${packages[@]}"
+          if grep -Eq '^Remv ' "$root/out/apt-plan.txt"; then echo 'Package removal refused' >&2; exit 1; fi
+          apt-mark showhold > "$root/out/apt-holds.txt"
+          # Reject every downgrade and held package before downloading package payloads.
+          python3 - "$root/out/apt-plan.txt" "$root/out/apt-holds.txt" "$root/out/apt-pins.txt" <<'PY'
+          import pathlib,re,subprocess,sys
+          plan=pathlib.Path(sys.argv[1]).read_text().splitlines()
+          held={x.split(':')[0] for x in pathlib.Path(sys.argv[2]).read_text().splitlines()}
+          pins={}
+          for line in plan:
+              if not line.startswith('Inst '): continue
+              match=re.match(r'^Inst (\S+)(?: \[.*?\])? \((\S+)',line)
+              if not match: raise ValueError(f'Unrecognized package plan: {line}')
+              name,version=match.groups()
+              if name in pins or not re.fullmatch(r'[a-z0-9][a-z0-9+.-]*(?::amd64)?',name): raise ValueError(f'Invalid package plan: {line}')
+              if name.split(':')[0] in held: raise ValueError(f'Held package change refused: {name}')
+              current=subprocess.run(['dpkg-query','-W','-f=${Status}\t${Version}',name],capture_output=True,text=True)
+              if current.returncode==0:
+                  status,old=current.stdout.split('\t',1)
+                  if status=='install ok installed':
+                      cmp=subprocess.run(['dpkg','--compare-versions',version,'lt',old]).returncode
+                      if cmp==0: raise ValueError(f'Downgrade refused: {name} {old} -> {version}')
+                      if cmp!=1: raise ValueError(f'Version comparison failed: {name}')
+              elif current.returncode!=1: raise ValueError(f'Package status unavailable: {name}')
+              pins[name]=version
+          pathlib.Path(sys.argv[3]).write_text(''.join(f'{n}={v}\n' for n,v in sorted(pins.items())))
+          print('No removal, downgrade or held-package change; signed-index package pins:',len(pins))
+          PY
+          mapfile -t apt_pins < "$root/out/apt-pins.txt"
+          download_bytes=0; installed_kib=0
+          for spec in "${apt_pins[@]}"; do
+            meta=$(apt-cache "${apt_opts[@]}" show "$spec")
+            size=$(printf '%s\n' "$meta" | awk '$1=="Size:" {print $2}' | sort -u)
+            installed=$(printf '%s\n' "$meta" | awk '$1=="Installed-Size:" {print $2}' | sort -u)
+            [[ $size =~ ^[0-9]+$ && $installed =~ ^[0-9]+$ ]]
+            (( download_bytes+=size, installed_kib+=installed, 1 ))
+          done
+          printf 'signed_plan_download_bytes=%s signed_plan_installed_kib=%s\n' "$download_bytes" "$installed_kib"
+          test "$download_bytes" -le $((2*1024**3))
+          test "$installed_kib" -le $((4*1024**2))
+          run_apt 300 "$root/out/apt-download.log" -y --download-only --no-remove --no-install-recommends install "${packages[@]}" "${apt_pins[@]}"
+          shopt -s nullglob
+          : > "$root/out/downloaded-packages.txt"
+          for deb in "$apt_root/archives/"*.deb; do
+            name=$(dpkg-deb -f "$deb" Package); version=$(dpkg-deb -f "$deb" Version); arch=$(dpkg-deb -f "$deb" Architecture)
+            test "$arch" = amd64 || test "$arch" = all
+            actual=$(sha256sum "$deb" | cut -d' ' -f1)
+            apt-cache "${apt_opts[@]}" show "$name=$version" | awk -v digest="$actual" '$1=="SHA256:" && $2==digest{ok=1} END{exit !ok}'
+            printf 'verified-package %s %s %s %s\n' "$name" "$version" "$arch" "$actual"
+            printf '%s=%s\n' "$name" "$version" >> "$root/out/downloaded-packages.txt"
+          done
+          python3 - "$root/out/apt-pins.txt" "$root/out/downloaded-packages.txt" <<'PY'
+          import pathlib,sys
+          def items(path):
+              rows=pathlib.Path(path).read_text().splitlines(); normalized=[r.replace(':amd64=', '=') for r in rows]
+              assert len(normalized)==len(set(normalized)), rows
+              return set(normalized)
+          planned,downloaded=map(items,sys.argv[1:])
+          assert planned==downloaded, (planned-downloaded,downloaded-planned)
+          print('Complete pinned signed transaction verified:',len(downloaded))
+          PY
+          # Do not refine the plan by accepting package drift: compare the exact solver transaction again.
+          run_apt 120 "$root/out/apt-plan-repeat.txt" -s --no-remove --no-install-recommends install "${packages[@]}" "${apt_pins[@]}"
+          python3 - "$root/out/apt-plan.txt" "$root/out/apt-plan-repeat.txt" <<'PY'
+          import pathlib,re,sys
+          def changes(path):
+              result=set()
+              for line in pathlib.Path(path).read_text().splitlines():
+                  if line.startswith('Remv '): raise ValueError(line)
+                  if line.startswith('Inst '):
+                      match=re.match(r'^Inst (\S+)(?: \[.*?\])? \((\S+)',line)
+                      if not match: raise ValueError(line)
+                      name,version=match.groups(); result.add((name.split(':')[0],version))
+              return result
+          assert changes(sys.argv[1])==changes(sys.argv[2]),'Package plan drift refused'
+          PY
+          run_apt 300 "$root/out/apt-install.log" -y --no-download --no-remove --no-install-recommends install "${packages[@]}" "${apt_pins[@]}"
+          for spec in "${apt_pins[@]}"; do pkg=${spec%%=*}; expected=${spec#*=}; test "$(dpkg-query -W -f='${Version}' "$pkg")" = "$expected"; done
+          for spec in "${packages[@]}"; do pkg=${spec%%=*}; dpkg-query -W -f='installed-package ${Package} ${Version} ${Architecture}\n' "$pkg"; done
+          test "$(dpkg-query -W -f='${Version}' clang-19)" = '1:19.1.1-1ubuntu1~24.04.2'
+          /usr/bin/clang-19 --version | tee "$root/out/clang.txt"
+          grep -Eq 'clang version 19\.1\.1([^0-9]|$)' "$root/out/clang.txt"
+          for binary in Xvfb xvfb-run xauth xdotool xwd; do
+            path=$(command -v "$binary"); test -f "$path"; dpkg-query -S "$path"
+          done
+          pkg-config --exists wayland-client xcb xcb-randr xkbcommon freetype2 harfbuzz fontconfig
+          pkg-config --modversion wayland-client xcb xcb-randr xkbcommon freetype2 harfbuzz fontconfig
+          fc-match 'DejaVu Sans' | tee "$root/out/font.txt"
+          grep -F 'DejaVu Sans' "$root/out/font.txt"
+          # Only use a real installed Mesa software ICD, with a measured CPU adapter.
+          mapfile -t software_icds < <(dpkg-query -L mesa-vulkan-drivers | grep -E '/lvp_icd[^/]*\.json$')
+          test "${#software_icds[@]}" = 1
+          export VK_DRIVER_FILES="${software_icds[0]}"
+          test -f "$VK_DRIVER_FILES"
+          dpkg-query -S "$VK_DRIVER_FILES"
+          clean_env+=("VK_DRIVER_FILES=$VK_DRIVER_FILES")
+          "${clean_env[@]}" timeout 60 vulkaninfo --summary 2>&1 | tee "$root/out/vulkan.txt"
+          grep -Eq 'deviceType[[:space:]]*=[[:space:]]*PHYSICAL_DEVICE_TYPE_CPU' "$root/out/vulkan.txt"
+          grep -E 'deviceName|deviceType|driverName|driverInfo' "$root/out/vulkan.txt"
+          python3 "$root/out/metrics.py" "$root" post_signed_dependencies
+          asset=blood-0.0.25-linux-x86_64.tar.gz
+          "${clean_env[@]}" curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 300 --max-filesize 167772160 --output "$root/$asset" "https://github.com/anomalyco/blood/releases/download/v0.0.25/$asset"
+          test "$(stat -c '%s' "$root/$asset")" -le 167772160
+          printf '%s  %s\n' 0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84 "$root/$asset" | sha256sum -c -
+          python3 "$root/out/extract.py" tar "$root/$asset" "$root/release"
+          blood="$root/release/blood"
+          test -x "$blood"
+          "${clean_env[@]}" "$blood" --version | tee "$root/out/blood-version.txt"
+          grep -Eq '(^|[^0-9])0\.0\.25([^0-9]|$)' "$root/out/blood-version.txt"
+          # Exact official release tag identity; no upstream workspace or source relocation.
+          pin=427981f4d5a53da52eaa1f70b75170bd23c2de46
+          "${clean_env[@]}" timeout 120 git ls-remote https://github.com/anomalyco/blood.git 'refs/tags/v0.0.25' 'refs/tags/v0.0.25^{}' > "$root/out/compiler-tag.txt"
+          python3 - "$root/out/compiler-tag.txt" "$pin" <<'PY'
+          import pathlib,sys
+          entries={}
+          for line in pathlib.Path(sys.argv[1]).read_text().splitlines():
+              sha,ref=line.split('\t'); assert ref not in entries; entries[ref]=sha
+          assert 'refs/tags/v0.0.25' in entries
+          assert set(entries)<= {'refs/tags/v0.0.25','refs/tags/v0.0.25^{}'}
+          assert entries.get('refs/tags/v0.0.25^{}',entries['refs/tags/v0.0.25'])==sys.argv[2]
+          print('Verified immutable official compiler tag source commit')
+          PY
+          # Only the exact product-owned probe path from this reviewed push is staged.
+          [[ ${GITHUB_SHA:-} =~ ^[0-9a-f]{40}$ ]]
+          owned=tests/cases/B03/v25_live_probe
+          "${clean_env[@]}" git init --bare "$root/project.git"
+          "${clean_env[@]}" timeout 180 git --git-dir="$root/project.git" fetch --no-tags --depth=1 https://github.com/h55n/blowser.git "$GITHUB_SHA"
+          test "$(git --git-dir="$root/project.git" rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
+          git --git-dir="$root/project.git" fsck --strict
+          git --git-dir="$root/project.git" ls-tree -r "$GITHUB_SHA" -- "$owned" > "$root/out/owned-tree.txt"
+          test "$(wc -l < "$root/out/owned-tree.txt")" = 8
+          awk '$1 != "100644" { bad=1 } $2 != "blob" {bad=1} END {exit bad}' "$root/out/owned-tree.txt"
+          git --git-dir="$root/project.git" archive --format=tar "$GITHUB_SHA" -- "$owned" > "$root/owned-probe.tar"
+          sha256sum "$root/owned-probe.tar"
+          python3 "$root/out/extract.py" tar "$root/owned-probe.tar" "$root/source"
+          project="$root/source/$owned"
+          cat > "$root/out/owned-source.sha256" <<'HASH'
+          c8267dea5aaf6c969c63edadbaa0f30637962377d4b894a6117460e37acfba56  native/main.blood
+          c1e2a126f4a3d8f881c8779eced939ab66e328080ad9f9219ffb4dfd8a749a4a  native/package.blood
+          c2a8e499acb4e2fabf4670edaf3529e25720c4c425d0c1943cad0b9872dc61ff  pure/chrome.blood
+          9bfc1c690ae5f2200718999b6114f2164b6dc97439e02b4e833d054f99b31c86  pure/chrome_tests.blood
+          012d74fed9483b06fae21ea6be2c7a54132bb6d90cfe145b2108d428a270daf1  pure/package.blood
+          661f2312fca82d434a63db040c9e62b98aab1f2f22588795d8fed59bf965317f  pure/review_regression_tests.blood
+          aa578c50a5a432e7d5fe620997936ff126fc80bff3d9a0f14d88243e5522abf9  workspace.blood
+          4eb57abfefb38497625f77c35c7057558540755440b5fa67aaaeb91754107360  live_x11.py
+          HASH
+          verify_owned() { (cd "$project" && sha256sum -c "$root/out/owned-source.sha256"); }
+          verify_owned
+          grep -Fx '    caps: [.Stdio]' "$project/native/package.blood"
+          printf '%s\n' 'Owned synthetic fixture only: Stdio for diagnostic stderr; no network, file, or new dependency grants'
+          printf '%s\n' 'wgpu-native immutable release source commit 6aed50955d934ac36049ba8d002034841633ae02; MIT OR Apache-2.0; private qualification only'
+          wgpu_asset=wgpu-linux-x86_64-release.zip
+          "${clean_env[@]}" curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 180 --max-filesize 67108864 --output "$root/$wgpu_asset" "https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/$wgpu_asset"
+          printf '%s  %s\n' 95a4d90c071005a98d03eab348beaa6b07e16eb00d1dcdb9f8348f75eb97ec5a "$root/$wgpu_asset" | sha256sum -c -
+          python3 "$root/out/extract.py" zip "$root/$wgpu_asset" "$root/wgpu"
+          # The pinned v25 Linux UI manifest and top-level README require wgpu-native
+          # in standard /usr/local/include and /usr/local/lib on this disposable runner.
+          # The compiler external-header guard recognizes these canonical system paths.
+          # Do not alter the guard or move dependency headers into package sources.
+          sudo /usr/bin/python3 -I - "$root/wgpu" <<'PY'
+          import hashlib, os, pathlib, stat, sys
+          source=pathlib.Path(sys.argv[1])
+          paths=('include/webgpu/webgpu.h','include/webgpu/wgpu.h','lib/libwgpu_native.so')
+          base=pathlib.Path('/usr/local')
+          def trusted_dir(p):
+              st=p.lstat()
+              assert stat.S_ISDIR(st.st_mode) and p.resolve(strict=True)==p, p
+              assert st.st_uid==0 and not st.st_mode & 0o022, p
+          for p in (pathlib.Path('/usr'),base,base/'include',base/'lib'):
+              trusted_dir(p)
+          webgpu=base/'include/webgpu'
+          if os.path.lexists(webgpu):
+              trusted_dir(webgpu)
+          for rel in paths:
+              p=source/rel; st=p.lstat()
+              assert stat.S_ISREG(st.st_mode) and p.resolve(strict=True)==p, p
+              assert not os.path.lexists(base/rel), 'HOLD: existing wgpu target '+rel
+          # Preflight all targets before any write. O_EXCL/NOFOLLOW forbid replacement.
+          if not os.path.lexists(webgpu):
+              webgpu.mkdir(mode=0o755)
+              os.chown(webgpu,0,0)
+              os.chmod(webgpu,0o755)
+          trusted_dir(webgpu)
+          for rel in paths:
+              src=source/rel; dest=base/rel
+              data=src.read_bytes()
+              fd=os.open(dest,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o444)
+              with os.fdopen(fd,'wb') as out:
+                  out.write(data)
+                  os.fchown(out.fileno(),0,0)
+                  os.fchmod(out.fileno(),0o444)
+              st=dest.lstat()
+              assert stat.S_ISREG(st.st_mode) and dest.resolve(strict=True)==dest
+              assert st.st_uid==0 and st.st_gid==0 and stat.S_IMODE(st.st_mode)==0o444
+              digest=hashlib.sha256(data).hexdigest()
+              assert hashlib.sha256(dest.read_bytes()).hexdigest()==digest
+              print('verified publisher archive file:',digest,rel,'installed:',dest)
+          PY
+          "${clean_env[@]}" python3 - /usr/local/lib/libwgpu_native.so <<'PY'
+          import ctypes, pathlib, sys
+          path=pathlib.Path(sys.argv[1])
+          assert path.resolve(strict=True)==path and not path.is_symlink()
+          library=ctypes.CDLL(str(path))
+          version=library.wgpuGetVersion
+          version.argtypes=[]; version.restype=ctypes.c_uint32
+          actual=version()
+          assert actual==0x1d000101, hex(actual)
+          print('Verified installed wgpu native ABI release:',hex(actual))
+          PY
+          # Preserve the documented Linux renderer define. Use the official package
+          # manifest's standard include/link/rpath arguments, not a private prefix.
+          cat > "$BLOOD_CC" <<'SH'
+          #!/bin/sh
+          set -eu
+          exec /usr/bin/clang-19 -DUI_LINUX_HAS_WGPU=1 "$@"
+          SH
+          chmod 0700 "$BLOOD_CC"
+          cat > "$root/out/guard.py" <<'PY'
+          import json, os, pathlib, resource, shutil, signal, subprocess, sys, time
+          timeout = int(sys.argv[1]); root=pathlib.Path(sys.argv[2]); log=pathlib.Path(sys.argv[3]); cmd=sys.argv[4:]
+          def memory_kib():
+              for line in pathlib.Path('/proc/meminfo').read_text().splitlines():
+                  if line.startswith('MemAvailable:'): return int(line.split()[1])
+              raise RuntimeError('MemAvailable unknown')
+          env={k:os.environ[k] for k in ('PATH','HOME','BLOOD_PKG_CACHE','BLOOD_OBJ_CACHE','BLOOD_CC','XDG_RUNTIME_DIR','TZ','LC_ALL','VK_DRIVER_FILES','BLOOD_JOBS','BLOOD_THREADS','GIT_TERMINAL_PROMPT','GIT_CONFIG_NOSYSTEM','BLOOD_TOOLCHAIN_AUTO')}
+          if 'BLOOD_OFFLINE' in os.environ: env['BLOOD_OFFLINE']=os.environ['BLOOD_OFFLINE']
+          if memory_kib()<=5*1024**2 or shutil.disk_usage(root).free<4*1024**3:
+              raise SystemExit('preflight resource guard')
+          start=time.monotonic(); minimum=memory_kib(); reason=None
+          with log.open('x') as output:
+              proc=subprocess.Popen(cmd,cwd=root/'source'/'tests/cases/B03/v25_live_probe',env=env,stdout=output,stderr=subprocess.STDOUT,start_new_session=True)
+              try:
+                  while proc.poll() is None:
+                      now=memory_kib(); minimum=min(minimum,now)
+                      if now<2*1024**2: reason='memory guard'
+                      elif shutil.disk_usage(root).free<2*1024**3: reason='disk guard'
+                      elif time.monotonic()-start>timeout: reason='timeout'
+                      if reason: break
+                      time.sleep(.25)
+              finally:
+                  if proc.poll() is None:
+                      try: os.killpg(proc.pid,signal.SIGTERM)
+                      except ProcessLookupError: pass
+                      try: proc.wait(timeout=8)
+                      except subprocess.TimeoutExpired:
+                          try: os.killpg(proc.pid,signal.SIGKILL)
+                          except ProcessLookupError: pass
+                          proc.wait()
+          receipt=dict(exit=proc.wait(),elapsed_seconds=round(time.monotonic()-start,3),min_system_available_kib=minimum,max_child_rss_kib=resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss,stop_reason=reason)
+          print(json.dumps(receipt),flush=True)
+          log.with_suffix('.json').write_text(json.dumps(receipt,indent=2)+'\n')
+          print(log.read_text(errors='replace'),flush=True)
+          raise SystemExit(0 if receipt['exit']==0 and reason is None else 1)
+          PY
+          # Resolve .Blood in the ordinary external product package; no grants other than its documented UI FFI/callback.
+          cat > "$root/out/verify-lock.py" <<'PY'
+          import json,pathlib,re,sys
+          text=pathlib.Path(sys.argv[1]).read_text()
+          pattern=re.compile(r'\s*("(?:[^"\\]|\\.)*"|[0-9]+|\.?[A-Za-z_][A-Za-z0-9_.]*|[{}\[\]:,])')
+          tokens=[]; pos=0
+          while pos<len(text):
+              if not text[pos:].strip(): break
+              m=pattern.match(text,pos)
+              if not m: raise ValueError(f'Unexpected lock syntax near byte {pos}')
+              tokens.append(m.group(1)); pos=m.end()
+          i=0
+          def take():
+              global i
+              if i>=len(tokens): raise ValueError('Unexpected end of lock')
+              t=tokens[i];i+=1;return t
+          def peek(): return tokens[i] if i<len(tokens) else None
+          def expect(want):
+              got=take()
+              if got!=want: raise ValueError((want,got))
+          def object_fields():
+              expect('{'); fields={}
+              while peek()!='}':
+                  key=take(); expect(':')
+                  if key in fields: raise ValueError(f'Duplicate field {key}')
+                  fields[key]=value()
+                  if peek()==',':take()
+              expect('}');return fields
+          def value():
+              t=take()
+              if t.startswith('"'): return json.loads(t)
+              if t=='[':
+                  rows=[]
+                  while peek()!=']':
+                      rows.append(value())
+                      if peek()==',':take()
+                  expect(']');return rows
+              if t=='LockedDep':return object_fields()
+              if t=='true':return True
+              if t=='false':return False
+              if t.isdigit():return int(t)
+              if t.startswith('.'):return t
+              raise ValueError(f'Unexpected lock value: {t}')
+          expect('Lock'); root=object_fields(); assert i==len(tokens)
+          assert set(root)<= {'schema_version','root_digest','deps'} and root.get('schema_version',1)==1
+          digest=root.get('root_digest',''); assert digest=='' or re.fullmatch(r'blake3:[0-9a-f]{64}',digest)
+          paths={'ui':'pkg/ui','abi':'pkg/abi','color':'pkg/color','gpu':'pkg/gpu','motion':'pkg/motion','ui.authority':'pkg/ui/authority','ui.doc':'pkg/ui/doc','ui.handoff':'pkg/ui/handoff','ui.render_plan':'pkg/ui/render_plan','ui.tokens':'pkg/ui/tokens'}
+          ui_deps=set(paths)-{'ui'}
+          found=set(); deps=root['deps']; assert len(deps)==10
+          for dep in deps:
+              assert set(dep)<= {'name','url','version','ref','rev','commit','hash','path','deps','test_only','caps','allow_ffi','allow_callbacks'}
+              name=dep['name']; assert name in paths and name not in found; found.add(name)
+              assert dep['url']=='https://github.com/anomalyco/blood.git' and dep['path']==paths[name],(name,dep)
+              commit=dep.get('commit',dep.get('rev'));assert commit=='427981f4d5a53da52eaa1f70b75170bd23c2de46'
+              assert dep.get('rev',commit)==commit
+              assert dep.get('ref','refs/tags/v0.0.25')=='refs/tags/v0.0.25'
+              assert re.fullmatch(r'blake3:[0-9a-f]{64}',dep['hash'])
+              assert not dep.get('test_only',False) and dep.get('caps',[])==[]
+              expected=ui_deps if name=='ui' else {'gpu'} if name=='ui.render_plan' else set()
+              assert set(dep.get('deps',[]))==expected,(name,dep.get('deps',[]))
+              if name=='ui':
+                  assert dep.get('allow_ffi') is True and dep.get('allow_callbacks')==['blood_ui_live_relayout_cb']
+              else:assert not dep.get('allow_ffi',False) and dep.get('allow_callbacks',[])==[]
+          assert found==set(paths)
+          print(json.dumps({'verified_runtime_packages':sorted(found),'official_commit':'427981f4d5a53da52eaa1f70b75170bd23c2de46','ffi_grant':'ui only','callback':'blood_ui_live_relayout_cb'}))
+          PY
+          python3 "$root/out/metrics.py" "$root" pre_dependencies
+          python3 "$root/out/guard.py" 300 "$root" "$root/out/pkg-lock.log" "$blood" pkg lock
+          test -f "$project/package.lock"
+          python3 "$root/out/verify-lock.py" "$project/package.lock"
+          lock_sha=$(sha256sum "$project/package.lock" | cut -d' ' -f1)
+          printf 'verified_lock_sha256=%s\n' "$lock_sha"
+          verify_lock() { test "$(sha256sum "$project/package.lock" | cut -d' ' -f1)" = "$lock_sha"; python3 "$root/out/verify-lock.py" "$project/package.lock"; }
+          python3 "$root/out/guard.py" 300 "$root" "$root/out/pkg-fetch.log" "$blood" pkg fetch
+          verify_lock
+          python3 "$root/out/guard.py" 120 "$root" "$root/out/pkg-offline.log" "$blood" pkg fetch --frozen --offline
+          verify_lock
+          export BLOOD_OFFLINE=1
+          verify_owned
+          python3 "$root/out/metrics.py" "$root" pre_build
+          # Check the actual owned native entry (including its pure state dependency) before the frozen build.
+          python3 "$root/out/guard.py" 300 "$root" "$root/out/native-check.log" "$blood" --db "$root/database" check blowser.live_chrome.main
+          verify_lock
+          # Explicit test-file targets follow the v0.0.25 documented TARGET... syntax.
+          python3 "$root/out/guard.py" 120 "$root" "$root/out/pure-test.log" "$blood" --db "$root/database" test pure/chrome_tests.blood pure/review_regression_tests.blood --engine vm
+          grep -F 'picked=9 executed=9 passed=9 failed=0 skipped=0 refused=0' "$root/out/pure-test.log"
+          verify_lock
+          # Actual downstream external package; retain same accepted-head DB and frozen lock.
+          python3 "$root/out/guard.py" 600 "$root" "$root/out/native-build.log" "$blood" --db "$root/database" build blowser.live_chrome.main --frozen -o "$root/out/chrome-live-probe"
+          verify_lock
+          verify_owned
+          test -x "$root/out/chrome-live-probe"
+          stat -c 'binary_bytes=%s' "$root/out/chrome-live-probe"
+          sha256sum "$root/out/chrome-live-probe"
+          # The owned trusted binary must resolve the same verified standard library.
+          "${clean_env[@]}" /usr/bin/ldd "$root/out/chrome-live-probe" | tee "$root/out/native-ldd.txt"
+          python3 - "$root/out/native-ldd.txt" "$root/wgpu" <<'PY'
+          import hashlib, pathlib, re, sys
+          rows=pathlib.Path(sys.argv[1]).read_text().splitlines()
+          assert not any('not found' in row for row in rows)
+          matches=[re.fullmatch(r'\s*libwgpu_native\.so\s*=>\s*(\S+)\s+\(0x[0-9a-fA-F]+\)\s*',row) for row in rows if 'libwgpu_native.so' in row]
+          assert len(matches)==1 and matches[0], rows
+          installed=pathlib.Path('/usr/local/lib/libwgpu_native.so')
+          assert pathlib.Path(matches[0].group(1))==installed and installed.resolve(strict=True)==installed
+          for rel in ('include/webgpu/webgpu.h','include/webgpu/wgpu.h','lib/libwgpu_native.so'):
+              published=pathlib.Path(sys.argv[2])/rel
+              actual=pathlib.Path('/usr/local')/rel
+              assert hashlib.sha256(published.read_bytes()).digest()==hashlib.sha256(actual.read_bytes()).digest(), rel
+          print('Verified real binary loader dependency and unchanged publisher file hashes:',installed)
+          PY
+          # A real authenticated X11 server on a fresh disposable display. No headless
+          # renderer flag, -ac, external desktop access, or host/system display changes.
+          python3 "$root/out/guard.py" 180 "$root" "$root/out/live-driver.log" /usr/bin/xvfb-run -a -s '-screen 0 1600x1000x24 -dpi 96 -nolisten tcp' /usr/bin/python3 "$project/live_x11.py" "$root" "$root/out/chrome-live-probe"
+          grep -F '"settled_passed": 5' "$root/out/live-driver.log"
+          grep -F '"rapid_passed": 5' "$root/out/live-driver.log"
+          grep -F 'LIVE fixture exit verified' "$root/out/live-driver.log"
+          verify_owned
+          verify_lock
+          python3 - <<'PY'
+          import itertools
+          def lum(rgb):
+              def linear(v):
+                  s=v/255
+                  return s/12.92 if s<=0.04045 else ((s+0.055)/1.055)**2.4
+              return sum(w*linear(v) for w,v in zip((0.2126,0.7152,0.0722),rgb))
+          for name,fg,bg in [('primary',(25,28,34),(255,255,255)),('secondary',(82,91,104),(241,242,244))]:
+              worst=min((lum(bg)+0.05)/(lum(tuple(c+d for c,d in zip(fg,delta)))+0.05) for delta in itertools.product((-4,4),repeat=3))
+              assert worst>=4.5,(name,worst)
+              print(name,'minimum fixed-token contrast at tolerance extremes:',round(worst,3))
+          PY
+          python3 - "$root/out/Blowser-native-synthetic-prototype.png" <<'PY'
+          import hashlib,json,pathlib,struct,sys,zlib
+          file=pathlib.Path(sys.argv[1]); assert file.is_file() and not file.is_symlink()
+          png=file.read_bytes()
+          assert png[:8]==b'\x89PNG\r\n\x1a\n' and 32<len(png)<=8*1024**2
+          p=8; dimensions=None; idat=[]; ended=False
+          while p<len(png):
+              assert p+12<=len(png)
+              n,kind=struct.unpack_from('>I4s',png,p)
+              assert p+12+n<=len(png)
+              data=png[p+8:p+8+n]
+              assert zlib.crc32(kind+data)==struct.unpack_from('>I',png,p+8+n)[0]
+              if kind==b'IHDR':
+                  assert p==8 and n==13 and dimensions is None
+                  dimensions=struct.unpack_from('>II',data)
+                  assert data[8:]==bytes((8,2,0,0,0))
+              elif kind==b'IDAT': idat.append(data)
+              elif kind==b'IEND':
+                  assert n==0 and p+12==len(png)
+                  ended=True
+              else: raise AssertionError(kind)
+              p+=12+n
+          assert dimensions==(960,600) and idat and ended
+          rgb=zlib.decompress(b''.join(idat))
+          stride=960*3+1
+          assert len(rgb)==stride*600 and all(rgb[i]==0 for i in range(0,len(rgb),stride))
+          print(json.dumps({'scope':'actual mapped X11 synthetic owned native prototype only','png_dimensions':dimensions,'png_bytes':len(png),'png_sha256':hashlib.sha256(png).hexdigest()}))
+          PY
+          # Upload exactly the one independently CRC/hash-verified synthetic image.
+          # No external user data, logs, source, binary, cache or release files.
+          printf 'png_path=%s\n' "$root/out/Blowser-native-synthetic-prototype.png" >> "$GITHUB_OUTPUT"
+      - name: Share verified synthetic native prototype image
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          path: ${{ steps.proof.outputs.png_path }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: false
+          include-hidden-files: false

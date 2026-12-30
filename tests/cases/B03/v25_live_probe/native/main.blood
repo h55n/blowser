@@ -1,0 +1,328 @@
+namespace blowser.live_chrome
+
+// This fixture owns its native Chrome controls. It is not a browsing engine or a broker.
+const W: u64 = 960
+const H: u64 = 600
+@derive(Eq, Show)
+priv enum Msg { SelectA, SelectB, Draft(str), FocusAddress, Submit, Escape, Menu, Finish }
+@derive(Copy, Eq)
+priv enum Feedback { Ready, LocalIntent, Refused, MenuInfo }
+priv struct State { panel: blowser.chrome.ChromeState, revision: u64, feedback: Feedback, finished: bool = false }
+
+priv fn frame() -> ui.Color { ui.Color.from_rgb(0xf1f2f4u32, 1.0) }
+priv fn surface() -> ui.Color { ui.Color.from_rgb(0xffffffu32, 1.0) }
+priv fn ink() -> ui.Color { ui.Color.from_rgb(0x191c22u32, 1.0) }
+priv fn secondary() -> ui.Color { ui.Color.from_rgb(0x525b68u32, 1.0) }
+priv fn accent() -> ui.Color { ui.Color.from_rgb(0x244fc4u32, 1.0) }
+priv fn outline() -> ui.Color { ui.Color.from_rgb(0x757a85u32, 1.0) }
+priv fn hover() -> ui.Color { ui.Color.from_rgb(0xe5e9f0u32, 1.0) }
+
+priv fn feedback_text(f: Feedback) -> str {
+    match f {
+        .Ready => "Native controls · local fixture only",
+        .LocalIntent => "Address intent observed locally; no navigation dispatched.",
+        .Refused => "Address edit or submit refused.",
+        .MenuInfo => "Browser engine is not connected. Local fixture controls only."
+    }
+}
+
+priv fn draw(s: State, mut v: ui.View<Msg>) {
+    let root = v.style(ui.Style { bg: .Some(frame()), pad: ui.Insets.all(12.0) })
+    let active = v.style(ui.Style { bg: .Some(surface()), color: .Some(ink()), radius: 8.0, font: ui.Font.sized(13.0, ui.FACE_USER), hover_bg: .Some(hover()) })
+    let inactive = v.style(ui.Style { bg: .Some(frame()), color: .Some(secondary()), radius: 8.0, font: ui.Font.sized(13.0, ui.FACE_USER), hover_bg: .Some(hover()) })
+    let field_style = v.style(ui.Style { bg: .Some(surface()), color: .Some(ink()), border: .Some(outline()), border_w: 1.0, radius: 10.0, font: ui.Font.sized(14.0, ui.FACE_USER), caret_ink: .Some(accent()) })
+    let page_style = v.style(ui.Style { bg: .Some(surface()), color: .Some(ink()), radius: 10.0, pad: ui.Insets.all(24.0), clip_children: true })
+    let heading = v.style(ui.Style { color: .Some(ink()), font: ui.Font.sized(24.0, ui.FACE_USER) })
+    let muted = v.style(ui.Style { color: .Some(secondary()), font: ui.Font.sized(13.0, ui.FACE_USER) })
+    let note = v.style(ui.Style { color: .Some(accent()), font: ui.Font.sized(15.0, ui.FACE_USER) })
+    let key = blowser.chrome.selection(s.panel)
+    v.col("root", ui.Box { w: .Fill, h: .Fill, style: root, gap: 8.0 }) { mut v =>
+        v.key(ui.KeyIn.Char { ch: 'l' }, ui.Mods { cmd: true }, .FocusAddress)
+        v.key(ui.KeyIn.Escape, ui.Mods {}, .Escape)
+        v.row("tabs", ui.Box { h: .Fixed(36.0), gap: 8.0 }) { mut v =>
+            v.button_styled("tab-a", "Local fixture A", if key.id == 1 { active } else { inactive }, .SelectA)
+            v.button_styled("tab-b", "Local fixture B", if key.id == 2 { active } else { inactive }, .SelectB)
+        }
+        v.row("toolbar", ui.Box { h: .Fixed(34.0), gap: 8.0 }) { mut v =>
+            v.text("back", "Back (offline)", muted)
+            v.field("address", "Address", blowser.chrome.address(s.panel), ui.FieldSpec { w: .Fill, h: .Fixed(34.0), style: field_style }, |move text| .Draft(move text))
+            v.on_key(.Enter, ui.Mods {}, .Submit)
+            v.button_styled("menu", "Menu", active, .Menu)
+        }
+        v.col("surface", ui.Box { w: .Fill, h: .Fill, style: page_style, gap: 16.0 }) { mut v =>
+            v.text("heading", if key.id == 1 { "Local fixture A" } else { "Local fixture B" }, heading)
+            v.text("notice", "Native chrome qualification · browser engine not connected", muted)
+            v.text("feedback", feedback_text(s.feedback), note)
+            v.text("detail", "Select tabs and edit the address. No network or web content is loaded.", muted)
+            v.button_styled("finish", "Finish fixture", active, .Finish)
+        }
+    }
+}
+
+priv fn choose(mut s: State, id: u64) {
+    let revision = s.revision + 1
+    let canonical = if id == 1 { "fixture:alpha" } else { "fixture:bravo" }
+    let key = blowser.chrome.TabKey { id, generation: 1 }
+    if blowser.chrome.apply_snapshot(mut s.panel, revision, key, canonical) == blowser.chrome.Change.Accepted {
+        s.revision = revision
+        s.feedback = .Ready
+    } else { s.feedback = .Refused }
+}
+
+priv fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match move msg {
+        .SelectA => choose(mut s, 1),
+        .SelectB => choose(mut s, 2),
+        .FocusAddress => {
+            let _ = blowser.chrome.begin_edit(mut s.panel)
+            cmds.focus(ui.key("root").child("toolbar").child("address"))
+        },
+        .Draft(text) => {
+            let _ = blowser.chrome.begin_edit(mut s.panel)
+            if blowser.chrome.replace_draft(mut s.panel, text) != blowser.chrome.Change.Accepted { s.feedback = .Refused }
+        },
+        .Submit => { s.feedback = if blowser.chrome.intent(s.panel).is_some() { .LocalIntent } else { .Refused } },
+        .Escape => {
+            if blowser.chrome.escape(mut s.panel) == blowser.chrome.Change.Accepted {
+                let key = blowser.chrome.selection(s.panel)
+                cmds.focus(ui.key("root").child("tabs").child(if key.id == 1 { "tab-a" } else { "tab-b" }))
+            }
+        },
+        .Menu => { s.feedback = .MenuInfo },
+        .Finish => { s.finished = true }
+    }
+    move cmds
+}
+
+priv fn bounded(v: f32, limit: u64) -> u64 {
+    if !(v > 0.0) { return 0 }
+    let n = v.to_u64()
+    if n > limit { limit } else { n }
+}
+
+@derive(Copy, Eq)
+priv enum ExpectedInk { Primary, Secondary }
+
+priv struct PixelEvidence { dark: u64 = 0, pale: u64 = 0, primary: u64 = 0, secondary: u64 = 0 }
+
+priv fn near_channel(actual: u8, expected: u64) -> bool {
+    let a = actual.to_u64()
+    a + 4 >= expected && a <= expected + 4
+}
+
+priv fn observe_pixel(mut counts: PixelEvidence, b: u8, g: u8, red: u8) {
+    if b < 100 && g < 100 && red < 100 { counts.dark += 1 }
+    if b > 220 && g > 220 && red > 220 { counts.pale += 1 }
+    if near_channel(red, 25) && near_channel(g, 28) && near_channel(b, 34) { counts.primary += 1 }
+    if near_channel(red, 82) && near_channel(g, 91) && near_channel(b, 104) { counts.secondary += 1 }
+}
+
+priv fn token_count(counts: PixelEvidence, expected: ExpectedInk) -> u64 {
+    if expected == ExpectedInk.Primary { counts.primary } else { counts.secondary }
+}
+
+priv fn passes_palette(counts: PixelEvidence, expected: ExpectedInk) -> bool {
+    token_count(counts, expected) >= 16 && counts.pale >= 16
+}
+
+priv fn verify_classifier_controls() -> bool needs { std.sys.Stdio } {
+    let blank = PixelEvidence {}
+    let primary = PixelEvidence {}
+    let secondary = PixelEvidence {}
+    let insufficient = PixelEvidence {}
+    let wrong = PixelEvidence {}
+    for i in 0u64..32u64 {
+        observe_pixel(mut blank, 255u8, 255u8, 255u8)
+        if i < 16 {
+            observe_pixel(mut primary, 34u8, 28u8, 25u8)
+            observe_pixel(mut secondary, 104u8, 91u8, 82u8)
+            observe_pixel(mut wrong, 5u8, 5u8, 5u8)
+        } else {
+            observe_pixel(mut primary, 255u8, 255u8, 255u8)
+            observe_pixel(mut secondary, 244u8, 242u8, 241u8)
+            observe_pixel(mut wrong, 255u8, 255u8, 255u8)
+        }
+        if i < 15 { observe_pixel(mut insufficient, 34u8, 28u8, 25u8) }
+        else { observe_pixel(mut insufficient, 255u8, 255u8, 255u8) }
+    }
+    let ok = passes_palette(primary, .Primary) && passes_palette(secondary, .Secondary)
+        && !passes_palette(primary, .Secondary) && !passes_palette(secondary, .Primary)
+        && !passes_palette(blank, .Primary) && !passes_palette(blank, .Secondary)
+        && !passes_palette(wrong, .Primary) && !passes_palette(wrong, .Secondary)
+        && !passes_palette(insufficient, .Primary)
+        && !near_channel(109u8, 104) && near_channel(108u8, 104) && near_channel(100u8, 104) && !near_channel(99u8, 104)
+    std.sys.Stdio.eprintln("chrome palette synthetic classifier controls ok=$ok; exact role, blank, wrong palette, 15 samples, tolerance boundaries")
+    ok
+}
+
+priv fn ink_region(pixels: buf<u8>, pw: u64, ph: u64, label: str, rect: Option<ui.Rect>, expected: ExpectedInk) -> bool needs { std.sys.Stdio } {
+    let .Some(r) = rect else { std.sys.Stdio.eprintln("chrome region=$label missing key"); return false }
+    std.sys.Stdio.eprintln("chrome region=$label rect logical x=${r.x} y=${r.y} w=${r.w} h=${r.h}")
+    let x0 = bounded(r.x, pw)
+    let x1 = bounded(r.x + r.w, pw)
+    let y0 = bounded(r.y, ph)
+    let y1 = bounded(r.y + r.h, ph)
+    std.sys.Stdio.eprintln("chrome region=$label bounds physical x0=$x0 y0=$y0 x1=$x1 y1=$y1")
+    if x0 >= x1 || y0 >= y1 { std.sys.Stdio.eprintln("chrome region=$label empty clipped rectangle"); return false }
+    let counts = PixelEvidence {}
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let at = (y * pw + x) * 4
+            let b = pixels.get(at)
+            let g = pixels.get(at + 1)
+            let red = pixels.get(at + 2)
+            observe_pixel(mut counts, b, g, red)
+        }
+    }
+    let matched = token_count(counts, expected)
+    let expected_name = if expected == ExpectedInk.Primary { "primary #191c22" } else { "secondary #525b68" }
+    std.sys.Stdio.eprintln("chrome region=$label old_dark=${counts.dark} pale=${counts.pale} primary=${counts.primary} secondary=${counts.secondary} expected=$expected_name match=$matched tolerance=4 min_each=16")
+    let ok = passes_palette(counts, expected)
+    if !ok { std.sys.Stdio.eprintln("chrome region=$label token/pale threshold failed") }
+    ok
+}
+
+priv fn verify_frame(w: ui.Scene<Msg>, sh: ui.Window, label: str, selected: u64) -> bool needs { ui.WindowHost, std.sys.Stdio } {
+    let size = sh.pixel_size()
+    let pw = size.w.to_u64()
+    let ph = size.h.to_u64()
+    let total = size.byte_len()
+    let vp = w.vp()
+    std.sys.Stdio.eprintln("chrome frame=$label physical width=$pw height=$ph logical_width=${vp.w} logical_height=${vp.h} total=$total")
+    if pw < 480 || ph < 360 || pw > 1600 || ph > 1000 || pw.to_f32() != vp.w || ph.to_f32() != vp.h { std.sys.Stdio.eprintln("chrome frame=$label dimension mismatch or unsupported configured scale; read skipped"); return false }
+    let pixels: buf<u8> = std.buf.filled<u8>(total, 0u8)
+    let got = {
+        let dst: [u8] = std.buf.slice_u8_mut(mut pixels, 0, total)
+        sh.read_pixels(mut dst)
+    }
+    std.sys.Stdio.eprintln("chrome frame=$label read_pixels=$got total=$total")
+    if got != total { std.sys.Stdio.eprintln("chrome frame=$label incomplete readback"); return false }
+    let root = ui.key("root")
+    let a_rect = w.rect_of(root.child("tabs").child("tab-a"))
+    let b_rect = w.rect_of(root.child("tabs").child("tab-b"))
+    let field_rect = w.rect_of(root.child("toolbar").child("address"))
+    let title_rect = w.rect_of(root.child("surface").child("heading"))
+    let a_ok = ink_region(pixels, pw, ph, "tab-a", a_rect, if selected == 1 { .Primary } else { .Secondary })
+    let b_ok = ink_region(pixels, pw, ph, "tab-b", b_rect, if selected == 2 { .Primary } else { .Secondary })
+    let field_ok = ink_region(pixels, pw, ph, "address", field_rect, .Primary)
+    let title_ok = ink_region(pixels, pw, ph, "heading", title_rect, .Primary)
+    let .Some(a) = a_rect else { return false }
+    let .Some(b) = b_rect else { return false }
+    let .Some(address) = field_rect else { return false }
+    let .Some(title) = title_rect else { return false }
+    let tab_a_right = a.x + a.w
+    let tab_a_bottom = a.y + a.h
+    let address_bottom = address.y + address.h
+    std.sys.Stdio.eprintln("chrome frame=$label expected tab-a-right=$tab_a_right <= tab-b-left=${b.x}; address-width=${address.w} >= 100; tab-a-bottom=$tab_a_bottom <= address-top=${address.y}; address-bottom=$address_bottom <= heading-top=${title.y}")
+    if tab_a_right > b.x || address.w < 100.0 || tab_a_bottom > address.y || address_bottom > title.y {
+        std.sys.Stdio.eprintln("chrome frame=$label geometry threshold failed")
+        return false
+    }
+    let result = a_ok && b_ok && field_ok && title_ok
+    std.sys.Stdio.eprintln("chrome frame=$label regions_ok=$result")
+    result
+}
+
+priv fn rect_text(r: Option<ui.Rect>) -> str {
+    let .Some(b) = r else { return "missing" }
+    "${b.x},${b.y},${b.w},${b.h}"
+}
+
+priv fn observe(w: ui.Scene<Msg>, sh: ui.Window, s: State, seq: u64, generation: u64, present_attempts: u64, offscreen_attempts: u64) needs { ui.WindowHost, std.sys.Stdio } {
+    let root = ui.key("root")
+    let tab_a = root.child("tabs").child("tab-a")
+    let tab_b = root.child("tabs").child("tab-b")
+    let field = root.child("toolbar").child("address")
+    let heading = root.child("surface").child("heading")
+    let finish = root.child("surface").child("finish")
+    let focus = w.focused()
+    let focused = if focus == tab_a { "tab-a" } else if focus == tab_b { "tab-b" } else if focus == field { "address" } else if focus == finish { "finish" } else { "other" }
+    let key = blowser.chrome.selection(s.panel)
+    let address = blowser.chrome.address(s.panel)
+    let feedback = match s.feedback { .Ready => "ready", .LocalIntent => "intent", .Refused => "refused", .MenuInfo => "menu" }
+    let vp = w.vp()
+    let px = sh.pixel_size()
+    let ok = verify_frame(w, sh, "live", key.id)
+    std.sys.Stdio.eprintln("LIVE seq=$seq generation=$generation presents=$present_attempts offscreen=$offscreen_attempts width=${vp.w} height=${vp.h} pxw=${px.w} pxh=${px.h} selected=${key.id} address=$address feedback=$feedback focus=$focused ok=$ok a=${rect_text(w.rect_of(tab_a))} b=${rect_text(w.rect_of(tab_b))} field=${rect_text(w.rect_of(field))} heading=${rect_text(w.rect_of(heading))} finish=${rect_text(w.rect_of(finish))}")
+}
+
+priv fn run() -> u8 needs { ui.WindowHost, std.sys.Stdio } {
+    if !verify_classifier_controls() { return 13 }
+    let sh = ui.Window.open(W.to_f32(), H.to_f32(), "Blowser live native synthetic fixture", ui.tokens.Theme.Light, ui.SurfaceMode.Standard {})
+    if !sh.is_open() { return 2 }
+    defer sh.close()
+    if !sh.font(ui.FACE_USER, "DejaVu Sans", 2u8) || sh.measure_text("Local fixture A", 24.0, ui.FACE_USER, "") <= 40.0 { return 3 }
+    let .Ok(panel) = blowser.chrome.create(blowser.chrome.TabKey { id: 1, generation: 1 }, 1, "fixture:alpha", .Tabs) else { return 4 }
+    let s = State { panel: move panel, revision: 1, feedback: .Ready }
+    let w = ui.Scene.open<Msg>(64, W.to_f32(), H.to_f32())
+    let text = ui.OutlineText { advance: 8.5 }
+    let ev: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(32u64, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 })
+    w.input_with(mut s, .Tick { now_ns: 500000000u64 }, draw, on)
+    let kind = w.step_with(s, mut sh, text, draw)
+    if kind is ui.engine.FrameKind.Idle { return 5 }
+    let initial_active = w.wants_frame()
+    let first_offscreen_us = sh.present_offscreen(mut w, kind, initial_active)
+    let first_present_us = sh.present(mut w, kind, initial_active)
+    std.sys.Stdio.eprintln("LIVE submit initial onscreen_result_us=$first_present_us offscreen_result_us=$first_offscreen_us active=$initial_active pending_after=${sh.has_pending_submit()}")
+    let seq: u64 = 1
+    let generation: u64 = 1
+    let present_attempts: u64 = 1
+    let offscreen_attempts: u64 = 1
+    let last_requested_active = initial_active
+    let last_w = w.vp().w
+    let last_h = w.vp().h
+    let last_focus = w.focused()
+    let last_address = blowser.chrome.address(s.panel).clone()
+    let last_feedback = s.feedback
+    let last_revision = s.revision
+    observe(w, sh, s, seq, generation, present_attempts, offscreen_attempts)
+    while !s.finished {
+        let active_before_poll = w.wants_frame()
+        let open = {
+            let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev, 0u64, 32u64)
+            sh.poll_inputs_with(12u64, mut into, mut w, mut s, text, draw, on)
+        }
+        if !open { return 14 }
+        let frame_kind = w.step_with(s, mut sh, text, draw)
+        let new_frame = !(frame_kind is ui.engine.FrameKind.Idle)
+        let active = w.wants_frame()
+        let pending = sh.has_pending_submit()
+        // v25 run_present: non-Idle, pending onscreen submit, or display-link disarm.
+        // needs_active_disarm/last_onscreen_active are internal; track public requests
+        // and the pre-poll active state, not private host fields (run.blood/shell.blood).
+        let disarm = sh.is_open() && !active && (last_requested_active || active_before_poll)
+        let offscreen_requested = new_frame || sh.has_pending_offscreen()
+        if offscreen_requested {
+            let offscreen_us = sh.present_offscreen(mut w, frame_kind, active)
+            offscreen_attempts += 1
+            std.sys.Stdio.eprintln("LIVE submit offscreen attempt=$offscreen_attempts result_us=$offscreen_us new_frame=$new_frame")
+        }
+        let present_requested = new_frame || pending || disarm
+        if present_requested {
+            let present_us = sh.present(mut w, frame_kind, active)
+            present_attempts += 1
+            last_requested_active = active
+            std.sys.Stdio.eprintln("LIVE submit onscreen attempt=$present_attempts result_us=$present_us new_frame=$new_frame pending_before=$pending disarm=$disarm active=$active pending_after=${sh.has_pending_submit()}")
+        }
+        let viewport = w.vp()
+        let resized = viewport.w != last_w || viewport.h != last_h
+        if resized { generation += 1 }
+        let focus = w.focused()
+        let address = blowser.chrome.address(s.panel)
+        if resized || new_frame || present_requested || offscreen_requested || focus != last_focus || address != last_address || s.feedback != last_feedback || s.revision != last_revision || s.finished {
+            seq += 1
+            observe(w, sh, s, seq, generation, present_attempts, offscreen_attempts)
+        }
+        last_w = viewport.w
+        last_h = viewport.h
+        last_focus = focus
+        last_address = address.clone()
+        last_feedback = s.feedback
+        last_revision = s.revision
+    }
+    if blowser.chrome.selection(s.panel).id != 2 || blowser.chrome.address(s.panel) != "fixture:bravo" || blowser.chrome.intent(s.panel).is_some() || s.feedback != Feedback.LocalIntent { return 15 }
+    std.sys.Stdio.eprintln("LIVE fixture exit verified")
+    0u8
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } { provide { ui.WindowHost } { run() } }

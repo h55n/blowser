@@ -1,0 +1,52 @@
+namespace blowser.chrome
+
+test "review: ASCII and Unicode blank drafts must not produce intent" {
+    let .Ok(s) = create(TabKey { id: 1, generation: 1 }, 1, "fixture:committed", .Page) else { assert false; return }
+    assert begin_edit(mut s) == .Accepted
+    assert replace_draft(mut s, " \t ") == .Accepted
+    assert intent(s).is_none()
+    assert replace_draft(mut s, "  ") == .Accepted
+    assert intent(s).is_none()
+    assert replace_draft(mut s, "  fixture:requested ") == .Accepted
+    let .Some(first) = intent(s) else { assert false; return }
+    let .Some(second) = intent(s) else { assert false; return }
+    assert first.draft == "  fixture:requested "
+    assert second.draft == first.draft && second.key == first.key && second.revision == first.revision
+    assert escape(mut s) == .Accepted
+    assert address(s) == "fixture:committed"
+}
+
+test "review: oversized incoming canonical rejected without truncation; exact byte limit accepted" {
+    let key = TabKey { id: 1, generation: 1 }
+    let oversized = std.text.repeat("é", 4097)
+    assert oversized.len() == 8194
+    match create(key, 1, oversized, .Page) {
+        .Ok(_) => { assert false },
+        .Err(reason) => { assert reason == Refusal.CanonicalTooLong }
+    }
+    let boundary = std.text.repeat("é", 4096)
+    let .Ok(s) = create(key, 1, boundary, .Page) else { assert false; return }
+    assert address(s) == boundary && boundary.len() == UI_TEXT_MAX_BYTES
+    assert begin_edit(mut s) == .Accepted
+    assert address(s) == boundary
+}
+
+test "review: oversized committed snapshot refused atomically while editing" {
+    let key = TabKey { id: 1, generation: 1 }
+    let .Ok(s) = create(key, 1, "fixture:committed", .Page) else { assert false; return }
+    assert begin_edit(mut s) == .Accepted
+    assert replace_draft(mut s, "fixture:draft") == .Accepted
+    assert apply_snapshot(mut s, 2, TabKey { id: 2, generation: 1 }, std.text.repeat("x", 8193)) == .Refused(Refusal.CanonicalTooLong)
+    assert selection(s) == key && focus(s) == .Address && address(s) == "fixture:draft"
+    let .Some(request) = intent(s) else { assert false; return }
+    assert request.revision == 1 && request.key == key
+    assert escape(mut s) == .Accepted
+    assert address(s) == "fixture:committed"
+}
+
+test "review: begin edit refuses oversized canonical even if internal invariant is violated" {
+    // Deliberately malformed test-only state, unavailable via the public constructor.
+    let s = ChromeState { key: TabKey { id: 1, generation: 1 }, revision: 1, canonical: std.text.repeat("x", 8193), focus: .Page, mode: .Idle }
+    assert begin_edit(mut s) == .Refused(Refusal.CanonicalTooLong)
+    assert focus(s) == .Page && intent(s).is_none()
+}
