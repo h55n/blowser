@@ -3,10 +3,21 @@ protocol, Python stdlib only. Gives a headless compositor's seat a real pointer 
 B03 tests. Coordinates are absolute in the compositor's logical layout."""
 import os, socket, struct, time
 
+MAX_MSG = 4096          # libwayland's per-message limit
+MAX_BUFFER = 1 << 20    # unread bytes we accept before giving up
+
 class VirtualPointer:
     def __init__(self, runtime_dir, display):
         self.s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.s.connect(os.path.join(runtime_dir, display))
+        try:
+            self.s.settimeout(5.0)
+            self.s.connect(os.path.join(runtime_dir, display))
+            self._setup()
+        except BaseException:
+            self.s.close()
+            raise
+
+    def _setup(self):
         self.next_id = 2
         self.buf = b''
         self.globals = {}
@@ -36,29 +47,45 @@ class VirtualPointer:
     def _send(self, obj, op, payload):
         self.s.sendall(struct.pack('<II', obj, ((8 + len(payload)) << 16) | op) + payload)
 
+    def _recv(self, deadline):
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise RuntimeError('compositor did not answer in time')
+        self.s.settimeout(left)
+        try:
+            chunk = self.s.recv(MAX_MSG)
+        except socket.timeout:
+            raise RuntimeError('compositor did not answer in time')
+        if not chunk:
+            raise RuntimeError('compositor closed the connection')
+        self.buf += chunk
+        if len(self.buf) > MAX_BUFFER:
+            raise RuntimeError('compositor sent more than %d bytes unread' % MAX_BUFFER)
+
     def _roundtrip(self, timeout=5.0):
+        deadline = time.monotonic() + timeout
         cb = self._new()
         self._send(1, 0, struct.pack('<I', cb))            # wl_display.sync
-        self.s.settimeout(timeout)
         while True:
             while len(self.buf) < 8:
-                chunk = self.s.recv(65536)
-                if not chunk:
-                    raise RuntimeError('compositor closed the connection')
-                self.buf += chunk
+                self._recv(deadline)
             obj, so = struct.unpack('<II', self.buf[:8])
             size, op = so >> 16, so & 0xffff
+            if size < 8 or size > MAX_MSG or size % 4:
+                raise RuntimeError('malformed message from compositor: size %d' % size)
             while len(self.buf) < size:
-                self.buf += self.s.recv(65536)
+                self._recv(deadline)
             body, self.buf = self.buf[8:size], self.buf[size:]
             if obj == 1 and op == 0:                         # wl_display.error
-                oid, code, n = struct.unpack('<III', body[:12])
-                raise RuntimeError('wayland error on %d code %d: %s' % (oid, code, body[12:12 + n - 1]))
-            if obj == 2 and op == 0:                         # wl_registry.global
+                oid, code, n = struct.unpack('<III', body[:12]) if len(body) >= 12 else (0, 0, 0)
+                raise RuntimeError('wayland error on %d code %d: %r' % (oid, code, body[12:12 + max(n - 1, 0)]))
+            if obj == 2 and op == 0 and len(body) >= 8:      # wl_registry.global
                 name, n = struct.unpack('<II', body[:8])
-                iface = body[8:8 + n - 1].decode()
-                ver = struct.unpack('<I', body[8 + n + (-n % 4):][:4])[0]
-                self.globals[iface] = (name, ver)
+                end = 8 + n + (-n % 4)
+                if n == 0 or end + 4 > len(body):
+                    raise RuntimeError('malformed wl_registry.global')
+                iface = body[8:8 + n - 1].decode('ascii', 'replace')
+                self.globals[iface] = (name, struct.unpack('<I', body[end:end + 4])[0])
             if obj == cb and op == 0:
                 return
 

@@ -1,5 +1,78 @@
 # [FORGE] B03 evidence · native surface feasibility
 
+Two runs are recorded. Run 1 (first head fae9157) is kept unchanged as the original red receipt
+in `evidence/results.json` and `evidence/probe.log`; its section follows the run 2 section. Run 2
+answers the PR #48 review under the follow-up lease (#3 comment 8217103378): `evidence/run-2/`.
+
+## Run 2 · follow-up head (stricter harness)
+
+Probe: platform/surface/probe.blood sha256 e2a33e125e59f745fe289b6f37c801b2fa88b54f56903766f008425b2ed354cf
+(adds a `B03 SCALE milli=` line whenever the host-reported backing scale changes; removes the
+unused FRAME line). Binary sha256 801d25382f170138842d52627d2820878caee36d3f2e2a9d142ccfaf83eafc6b,
+identical across two clean `build_probe.sh` builds. Same device and inputs as run 1.
+
+Commands:
+```
+python3 -I tests/cases/B03/test_harness.py                 # 9/9 ok   (evidence/run-2/test_harness-head.log)
+# same test file against the fae9157 harness:                 5 FAIL, 2 ERROR, 2 ok (…-on-fae9157.log)
+sh tests/cases/B03/build_probe.sh <blood clone> ./b03-probe
+python3 -I tests/cases/B03/run_b03.py ./b03-probe ./out     # exit 1 (B03-1 fails)
+```
+
+Review findings and what changed:
+1. `settle()` now uses a monotonic deadline and a probe-log boundary taken before each command. It
+   accepts only a compositor rect read after the command that equals the requested size, and only a
+   configure line logged after the boundary for exactly that size. Each failing step gets one class:
+   `compositor_transaction` (sway never reports the requested rect), `client_configure` (sway does,
+   the probe logs no configure of that size) or `client_present` (configured, but the composited
+   frame doesn't fill the rect with that size's layout). Burst size, burst count and pass criteria
+   are unchanged.
+2. B03-2 rejects any step where sway's reported output scale differs from the requested one, and
+   requires probe input logged after the transition. The probe's own backing scale is recorded per
+   step but is not an acceptance criterion.
+3. `pss_tree()` walks only the probe's own descendants through `/proc/PID/task/*/children`, reports
+   `complete` or `incomplete` with each problem, and is labelled provisional (B05 owns measurement).
+   `ps` is no longer called.
+4. `vpointer.py` bounds message size (4096), unread buffer (1 MiB), framing, EOF and timeouts with
+   a monotonic deadline. Compositor, probe and pointer are closed and reaped on every exit path,
+   including a failed start. The host session's DISPLAY, WAYLAND_DISPLAY and SWAYSOCK are removed.
+5. Build and dependency status restated below, unchanged in substance.
+
+Regression tests (`test_harness.py`, fakes only): a stale configure line before the boundary, a
+stale compositor rect, a client that configures but keeps the old frame, a compositor that ignores
+a scale request, and unreadable memory samples. On the fae9157 harness 5 fail and 2 error (the
+present-failure class didn't exist); the 2 control tests pass on both.
+
+Results (evidence/run-2/results.json):
+- open, close: pass.
+- **B03-1: FAIL.** Settled resizes 6/6 pass; each rapid run's start resize 5/5 passes. Rapid bursts
+  1/5 pass. All 4 failures are `client_configure`: sway reports the final 1083x681 rect, but the
+  probe's last configure is an intermediate size (1030x650 three times, 924x588 once) and no later
+  configure arrives within 8 s. No `compositor_transaction` failure in this run (run 1 had two).
+  Not root-caused. The Wayland path acks every configure (pkg/ui/linux/wayland_linux.c:739-747) and
+  pushes `EV_RESIZE` through a coalescing inbox (pkg/ui/linux/shell_linux.c:102-109, 179, 212);
+  the inbox is the first place to look. This is a reading of the source, not a proven cause.
+- **B03-2: pass on this device.** For requested scales 1, 2, 1.5, 1.25, 1, sway reported exactly
+  that scale each time, fresh input was logged after every transition, and 60/60 presses passed at
+  each scale (300/300). The probe logged backing scale 2.0 after 1→2 and 1.0 after the return to 1,
+  and no change for 1.5 and 1.25. So at fractional scales the client draws at an integer backing
+  scale and the compositor scales it, as expected from pkg/ui's integer `wl_surface.set_buffer_scale`.
+  Pointer mapping held; rendering at fractional scales is not native resolution.
+- Memory (provisional): status complete, one process, PSS 149,163 KiB at 60.8 s. Includes
+  llvmpipe's GPU memory.
+
+Unchanged blockers and limits:
+- **B02 blocker:** building `platform/` as an ordinary downstream `.Blood` dependency still fails
+  (inline asm disabled for fetched C, pkg/ui/linux/shell_linux.c:12-19). The pinned-workspace build is
+  feasibility evidence only. The compiler policy is not changed or bypassed.
+- **wgpu-native provenance unverified:** sha256 cf614af8…5264636b4 recorded, but no publisher
+  digest could be read (the release page lists assets only by script; its asset endpoint answered
+  403). Not a trusted dependency until checked.
+- The probe is not the production surface: no tiles, damage tracking, present sequencing or bounded
+  queue.
+
+## Run 1 · first head fae9157 (original red receipt)
+
 Lease: #3 comment 8216219568 (worker Forge, base b57702d5a688f2cf5f6b4d5b5c5b433a6d9c8acb, paths
 `platform/` and `tests/cases/B03/`, expiry 2026-12-30 11:20 UTC). Device: cloud container, Ubuntu
 24.04.5 x86_64, 4 vCPU, no GPU; Vulkan = Mesa llvmpipe (software); compositor = sway 1.9 headless

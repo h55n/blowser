@@ -6,6 +6,8 @@ namespace surface_probe
 // another colour there. Pointer: each cell is a click target that logs its index, so a test can
 // press at a known logical point and compare the hit with the cell drawn under that point.
 // All coordinates are logical points; the host converts physical pixels once at its edge.
+// Log lines: OPEN, RESIZE (configure received), SCALE (backing scale the host reports, on each
+// change), DOWN, HIT, CLOSED. Presented pixels are checked from the compositor, not from here.
 
 pub const COLS: u32 = 4u32
 pub const ROWS: u32 = 3u32
@@ -78,8 +80,7 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Stdio } {
     let ev: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(16, zero)
     let text = ui.OutlineText { advance: 8.5 }
     let logged_hits = 0u32
-    let last_pw = 0u32
-    let last_ph = 0u32
+    let shown_scale = 0u32
     let frames = 0u64
     let open = true
     while open {
@@ -96,6 +97,16 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Stdio } {
                 std.sys.Stdio.eprintln("B03 DOWN x16=${e.a} y16=${e.b}")
             }
         }
+        // Backing scale the native host reports for the window, logged on each change, so a test
+        // can see the client observe a compositor scale transition.
+        let scale_milli = match sh.window_display() {
+            .Some(d) => (d.scale * 1000.0 + 0.5).to_u32()
+            .None => 0u32
+        }
+        if scale_milli != shown_scale {
+            shown_scale = scale_milli
+            std.sys.Stdio.eprintln("B03 SCALE milli=$scale_milli")
+        }
         if app.hits != logged_hits {
             logged_hits = app.hits
             std.sys.Stdio.eprintln("B03 HIT ix=${app.last} n=${app.hits}")
@@ -105,12 +116,6 @@ fn run() -> u8 needs { ui.WindowHost, std.sys.Stdio } {
             if !(kind is ui.engine.FrameKind.Idle) {
                 let _ = sh.present(mut w, kind, w.wants_frame())
                 frames += 1u64
-                let px = sh.pixel_size()
-                if px.w != last_pw || px.h != last_ph {
-                    last_pw = px.w
-                    last_ph = px.h
-                    std.sys.Stdio.eprintln("B03 FRAME n=$frames pw=${px.w} ph=${px.h}")
-                }
             }
         }
     }
