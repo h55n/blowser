@@ -98,7 +98,62 @@ priv fn bounded(v: f32, limit: u64) -> u64 {
     if n > limit { limit } else { n }
 }
 
-priv fn ink_region(pixels: buf<u8>, pw: u64, ph: u64, label: str, rect: Option<ui.Rect>) -> bool needs { std.sys.Stdio } {
+@derive(Copy, Eq)
+priv enum ExpectedInk { Primary, Secondary }
+
+priv struct PixelEvidence { dark: u64 = 0, pale: u64 = 0, primary: u64 = 0, secondary: u64 = 0 }
+
+priv fn near_channel(actual: u8, expected: u64) -> bool {
+    let a = actual.to_u64()
+    a + 4 >= expected && a <= expected + 4
+}
+
+priv fn observe_pixel(mut counts: PixelEvidence, b: u8, g: u8, red: u8) {
+    if b < 100 && g < 100 && red < 100 { counts.dark += 1 }
+    if b > 220 && g > 220 && red > 220 { counts.pale += 1 }
+    if near_channel(red, 25) && near_channel(g, 28) && near_channel(b, 34) { counts.primary += 1 }
+    if near_channel(red, 82) && near_channel(g, 91) && near_channel(b, 104) { counts.secondary += 1 }
+}
+
+priv fn token_count(counts: PixelEvidence, expected: ExpectedInk) -> u64 {
+    if expected == ExpectedInk.Primary { counts.primary } else { counts.secondary }
+}
+
+priv fn passes_palette(counts: PixelEvidence, expected: ExpectedInk) -> bool {
+    token_count(counts, expected) >= 16 && counts.pale >= 16
+}
+
+priv fn verify_classifier_controls() -> bool needs { std.sys.Stdio } {
+    let blank = PixelEvidence {}
+    let primary = PixelEvidence {}
+    let secondary = PixelEvidence {}
+    let insufficient = PixelEvidence {}
+    let wrong = PixelEvidence {}
+    for i in 0u64..32u64 {
+        observe_pixel(mut blank, 255u8, 255u8, 255u8)
+        if i < 16 {
+            observe_pixel(mut primary, 34u8, 28u8, 25u8)
+            observe_pixel(mut secondary, 104u8, 91u8, 82u8)
+            observe_pixel(mut wrong, 5u8, 5u8, 5u8)
+        } else {
+            observe_pixel(mut primary, 255u8, 255u8, 255u8)
+            observe_pixel(mut secondary, 244u8, 242u8, 241u8)
+            observe_pixel(mut wrong, 255u8, 255u8, 255u8)
+        }
+        if i < 15 { observe_pixel(mut insufficient, 34u8, 28u8, 25u8) }
+        else { observe_pixel(mut insufficient, 255u8, 255u8, 255u8) }
+    }
+    let ok = passes_palette(primary, .Primary) && passes_palette(secondary, .Secondary)
+        && !passes_palette(primary, .Secondary) && !passes_palette(secondary, .Primary)
+        && !passes_palette(blank, .Primary) && !passes_palette(blank, .Secondary)
+        && !passes_palette(wrong, .Primary) && !passes_palette(wrong, .Secondary)
+        && !passes_palette(insufficient, .Primary)
+        && !near_channel(109u8, 104) && near_channel(108u8, 104) && near_channel(100u8, 104) && !near_channel(99u8, 104)
+    std.sys.Stdio.eprintln("chrome palette synthetic classifier controls ok=$ok; exact role, blank, wrong palette, 15 samples, tolerance boundaries")
+    ok
+}
+
+priv fn ink_region(pixels: buf<u8>, pw: u64, ph: u64, label: str, rect: Option<ui.Rect>, expected: ExpectedInk) -> bool needs { std.sys.Stdio } {
     let .Some(r) = rect else { std.sys.Stdio.eprintln("chrome region=$label missing key"); return false }
     std.sys.Stdio.eprintln("chrome region=$label rect logical x=${r.x} y=${r.y} w=${r.w} h=${r.h}")
     let x0 = bounded(r.x * 2.0, pw)
@@ -107,24 +162,25 @@ priv fn ink_region(pixels: buf<u8>, pw: u64, ph: u64, label: str, rect: Option<u
     let y1 = bounded((r.y + r.h) * 2.0, ph)
     std.sys.Stdio.eprintln("chrome region=$label bounds physical x0=$x0 y0=$y0 x1=$x1 y1=$y1")
     if x0 >= x1 || y0 >= y1 { std.sys.Stdio.eprintln("chrome region=$label empty clipped rectangle"); return false }
-    let dark: u64 = 0
-    let pale: u64 = 0
+    let counts = PixelEvidence {}
     for y in y0..y1 {
         for x in x0..x1 {
             let at = (y * pw + x) * 4
             let b = pixels.get(at)
             let g = pixels.get(at + 1)
             let red = pixels.get(at + 2)
-            if b < 100 && g < 100 && red < 100 { dark += 1 }
-            if b > 220 && g > 220 && red > 220 { pale += 1 }
+            observe_pixel(mut counts, b, g, red)
         }
     }
-    std.sys.Stdio.eprintln("chrome region=$label dark=$dark pale=$pale min_each=16")
-    if dark < 16 || pale < 16 { std.sys.Stdio.eprintln("chrome region=$label ink/pale threshold failed") }
-    dark >= 16 && pale >= 16
+    let matched = token_count(counts, expected)
+    let expected_name = if expected == ExpectedInk.Primary { "primary #191c22" } else { "secondary #525b68" }
+    std.sys.Stdio.eprintln("chrome region=$label old_dark=${counts.dark} pale=${counts.pale} primary=${counts.primary} secondary=${counts.secondary} expected=$expected_name match=$matched tolerance=4 min_each=16")
+    let ok = passes_palette(counts, expected)
+    if !ok { std.sys.Stdio.eprintln("chrome region=$label token/pale threshold failed") }
+    ok
 }
 
-priv fn verify_frame(w: ui.Scene<Msg>, sh: ui.Window, label: str) -> bool needs { ui.WindowHost, std.sys.Stdio } {
+priv fn verify_frame(w: ui.Scene<Msg>, sh: ui.Window, label: str, selected: u64) -> bool needs { ui.WindowHost, std.sys.Stdio } {
     let size = sh.pixel_size()
     let pw = size.w.to_u64()
     let ph = size.h.to_u64()
@@ -143,10 +199,10 @@ priv fn verify_frame(w: ui.Scene<Msg>, sh: ui.Window, label: str) -> bool needs 
     let b_rect = w.rect_of(root.child("tabs").child("tab-b"))
     let field_rect = w.rect_of(root.child("toolbar").child("address"))
     let title_rect = w.rect_of(root.child("surface").child("heading"))
-    let a_ok = ink_region(pixels, pw, ph, "tab-a", a_rect)
-    let b_ok = ink_region(pixels, pw, ph, "tab-b", b_rect)
-    let field_ok = ink_region(pixels, pw, ph, "address", field_rect)
-    let title_ok = ink_region(pixels, pw, ph, "heading", title_rect)
+    let a_ok = ink_region(pixels, pw, ph, "tab-a", a_rect, if selected == 1 { .Primary } else { .Secondary })
+    let b_ok = ink_region(pixels, pw, ph, "tab-b", b_rect, if selected == 2 { .Primary } else { .Secondary })
+    let field_ok = ink_region(pixels, pw, ph, "address", field_rect, .Primary)
+    let title_ok = ink_region(pixels, pw, ph, "heading", title_rect, .Primary)
     let .Some(a) = a_rect else { return false }
     let .Some(b) = b_rect else { return false }
     let .Some(address) = field_rect else { return false }
@@ -165,6 +221,7 @@ priv fn verify_frame(w: ui.Scene<Msg>, sh: ui.Window, label: str) -> bool needs 
 }
 
 priv fn run() -> u8 needs { ui.WindowHost, std.sys.Stdio } {
+    if !verify_classifier_controls() { return 13 }
     let sh = ui.Window.open(W.to_f32(), H.to_f32(), "Blowser native chrome qualification", ui.tokens.Theme.Light, ui.SurfaceMode.Standard {})
     if !sh.is_open() { return 2 }
     defer sh.close()
@@ -177,7 +234,7 @@ priv fn run() -> u8 needs { ui.WindowHost, std.sys.Stdio } {
     let first = w.step_with(s, mut sh, text, draw)
     if first is ui.engine.FrameKind.Idle { return 5 }
     let _ = sh.present_offscreen(mut w, first, w.wants_frame())
-    if !verify_frame(w, sh, "first") { return 6 }
+    if !verify_frame(w, sh, "first", blowser.chrome.selection(s.panel).id) { return 6 }
     let _ = sh.present(mut w, first, w.wants_frame())
     w.input_with(mut s, .Activate { id: ui.key("root").child("tabs").child("tab-b") }, draw, on)
     if blowser.chrome.selection(s.panel).id != 2 || blowser.chrome.address(s.panel) != "fixture:bravo" { return 7 }
@@ -190,7 +247,7 @@ priv fn run() -> u8 needs { ui.WindowHost, std.sys.Stdio } {
     let second = w.step_with(s, mut sh, text, draw)
     if second is ui.engine.FrameKind.Idle { return 11 }
     let _ = sh.present_offscreen(mut w, second, w.wants_frame())
-    if !verify_frame(w, sh, "second") { return 12 }
+    if !verify_frame(w, sh, "second", blowser.chrome.selection(s.panel).id) { return 12 }
     let _ = sh.present(mut w, second, w.wants_frame())
     0u8
 }

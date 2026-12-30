@@ -291,7 +291,7 @@ jobs:
           python3 "$root/out/extract.py" tar "$root/owned-probe.tar" "$root/source"
           project="$root/source/$owned"
           cat > "$root/out/owned-source.sha256" <<'HASH'
-          8aa712ad1c24cb290b3f94a72e877d3810f22d5d70d69f70e9cf5b96726c5c63  native/main.blood
+          72aa2838b87ffa8f2ef3eff5a880841d097ce77f6b583910d3d702867a9f6296  native/main.blood
           84bb79022b8ab71219dd1a637df6ab7ffbd64909e2ef87ed5db087e45c98b5bd  native/package.blood
           c2a8e499acb4e2fabf4670edaf3529e25720c4c425d0c1943cad0b9872dc61ff  pure/chrome.blood
           9bfc1c690ae5f2200718999b6114f2164b6dc97439e02b4e833d054f99b31c86  pure/chrome_tests.blood
@@ -519,6 +519,25 @@ jobs:
           PY
           python3 "$root/out/guard.py" 90 "$root" "$root/out/native-smoke.log" "$root/out/chrome-probe" --headless-render "$root/out/smoke.png" --frames 2
           grep -E 'saved PNG: .* \(ok\)' "$root/out/native-smoke.log"
+          grep -F 'chrome palette synthetic classifier controls ok=true' "$root/out/native-smoke.log"
+          grep -F 'chrome frame=first regions_ok=true' "$root/out/native-smoke.log"
+          grep -F 'chrome frame=second regions_ok=true' "$root/out/native-smoke.log"
+          python3 - <<'PY'
+          # WCAG relative luminance of the fixed design tokens with worst-case
+          # +/-4 per channel foreground tolerance. This is a token contrast
+          # check, not an accessibility-conformance claim for rendered controls.
+          import itertools
+          def lum(rgb):
+              def linear(v):
+                  s=v/255
+                  return s/12.92 if s<=0.04045 else ((s+0.055)/1.055)**2.4
+              return sum(w*linear(v) for w,v in zip((0.2126,0.7152,0.0722),rgb))
+          for name,fg,bg in [('primary',(25,28,34),(255,255,255)),('secondary',(82,91,104),(241,242,244))]:
+              ratios=[(lum(bg)+0.05)/(lum(tuple(c+d for c,d in zip(fg,delta)))+0.05) for delta in itertools.product((-4,4),repeat=3)]
+              worst=min(ratios)
+              assert worst>=4.5,(name,worst)
+              print(name,'minimum fixed-token contrast at tolerance extremes:',round(worst,3))
+          PY
           python3 - "$root/out/smoke.png" <<'PY'
           import hashlib,json,pathlib,struct,sys,zlib
           png=pathlib.Path(sys.argv[1]).read_bytes()
