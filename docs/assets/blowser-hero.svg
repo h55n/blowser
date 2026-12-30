@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="560" viewBox="0 0 1120 560" role="img" aria-labelledby="hero-title hero-desc">
+<title id="hero-title">Blowser paper-and-ink browser concept</title>
+<desc id="hero-desc">An original conceptual browser window with two tabs, a compact address bar, a split reading surface and an optional agent panel. It is a design illustration, not running software.</desc>
+<defs><style>
+text{font-family:system-ui,-apple-system,sans-serif;fill:#191C22}.body{font-size:14px;fill:#525B68}.small{font-size:12px;fill:#525B68}.strong{font-size:14px;font-weight:600}.title{font-size:25px;font-weight:650}.accent{fill:#244FC4;font-weight:600}.border{stroke:#757A85;stroke-width:1.2;fill:#fff}.rule{stroke:#D1D5DB;stroke-width:1}.line{fill:none;stroke:#525B68;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+</style></defs>
+<rect x="1" y="1" width="1118" height="558" rx="24" fill="#F1F2F4" stroke="#D1D5DB"/>
+<text x="40" y="44" class="small accent" letter-spacing="1.5">BLOWSER / PAPER AND INK</text>
+<text x="1080" y="44" class="small" text-anchor="end">DESIGN CONCEPT · NOT RUNNING SOFTWARE</text>
+<rect x="40" y="70" width="1040" height="450" rx="13" fill="#FFFFFF" stroke="#757A85" stroke-width="1.2"/>
+<path d="M53 70h1014q13 0 13 13v35H40V83q0-13 13-13z" fill="#E5E9F0"/>
+<g fill="#757A85"><circle cx="60" cy="92" r="4"/><circle cx="75" cy="92" r="4"/><circle cx="90" cy="92" r="4"/></g>
+<path d="M117 82h218q8 0 8 8v28H109V90q0-8 8-8z" fill="#fff"/>
+<text x="123" y="103" class="strong">Reading notes</text><path d="M326 94l8 8m0-8-8 8" class="line"/>
+<rect x="351" y="82" width="190" height="30" rx="7" fill="#F1F2F4"/>
+<text x="364" y="103" class="body">Reference text</text><path d="M525 94l8 8m0-8-8 8M559 91v14m-7-7h14" class="line"/>
+<path d="M66 136l-8 7 8 7m-8-7h16M89 136l8 7-8 7m-8-7h16M120 137a7 7 0 1 0 4 12m-4-12v5h-5" class="line"/>
+<rect x="148" y="126" width="704" height="34" rx="10" fill="#F1F2F4" stroke="#757A85"/>
+<path d="M163 135h7l4 4v13h-11zM170 135v4h4M166 144h5M166 148h5" class="line"/>
+<text x="185" y="148" class="body">local://reading-notes</text>
+<path d="M879 134v17l7-4 7 4v-17zM917 134v13m-5-5 5 5 5-5m-11 11h12M948 138h12v12h-12zm3-4h6M984 136h13m-13 7h13m-13 7h13" class="line"/>
+<path d="M40 170h1040" class="rule"/>
+<rect x="40" y="171" width="1040" height="348" fill="#FFFFFF" rx="12"/>
+<path d="M392 171v348M738 171v348" class="rule"/>
+<g transform="translate(67 198)">
+<text class="small accent">LOCAL FIXTURE / A</text><text y="38" class="title">A focused workspace</text>
+<text y="67" class="body">Two sources, one calm place to read.</text>
+<rect y="92" width="291" height="92" rx="8" fill="#F1F2F4"/>
+<path d="M14 111h232M14 127h260M14 143h213M14 159h241" stroke="#757A85" stroke-width="6" stroke-linecap="round" opacity=".55"/>
+<text y="213" class="strong">Reading notes</text>
+<path d="M0 234h275M0 250h245M0 266h282M0 282h209" stroke="#757A85" stroke-width="6" stroke-linecap="round" opacity=".45"/>
+</g>
+<g transform="translate(415 198)">
+<text class="small accent">LOCAL FIXTURE / B</text><text y="38" class="title">Reference text</text>
+<text y="67" class="body">Compare the relevant sections.</text>
+<rect y="92" width="295" height="92" rx="8" fill="#F1F2F4"/>
+<path d="M14 111h248M14 127h216M14 143h258M14 159h230" stroke="#757A85" stroke-width="6" stroke-linecap="round" opacity=".55"/>
+<text y="213" class="strong">Key passages</text>
+<path d="M0 234h266M0 250h224M0 266h276M0 282h241" stroke="#757A85" stroke-width="6" stroke-linecap="round" opacity=".45"/>
+</g>
+<g transform="translate(756 198)">
+<text class="small accent">OPTIONAL AGENT / CONCEPT</text><text y="38" class="title">Compare pages</text>
+<text y="66" class="body">Scope: two selected tabs</text>
+<rect y="86" width="304" height="90" rx="9" fill="#F1F2F4" stroke="#757A85"/>
+<text x="14" y="109" class="strong">Reading notes + Reference text</text>
+<text x="14" y="132" class="body">Destination: local provider</text>
+<text x="14" y="152" class="small">No write request or remote transfer.</text>
+<rect y="192" width="135" height="35" rx="8" fill="#244FC4"/>
+<text x="67.5" y="214" font-size="14" font-weight="600" fill="#FFFFFF" style="fill:#FFFFFF" text-anchor="middle">Preview scope</text>
+<rect x="146" y="192" width="158" height="35" rx="8" class="border"/>
+<text x="225" y="214" class="strong" text-anchor="middle">Stop</text>
+<text y="253" class="small">No agent runs automatically.</text>
+</g>
+<text x="40" y="545" class="small">Original illustrative interface · local fixtures and controls are conceptual · no feature or performance claim.</text>
+</svg>

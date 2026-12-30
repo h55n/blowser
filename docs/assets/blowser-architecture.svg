@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="400" viewBox="0 0 960 400" role="img" aria-labelledby="title desc">
+  <title id="title">Blowser planned architecture</title>
+  <desc id="desc">A native Blood window talks to a trusted broker. Four outlined cards represent planned renderer, network, storage and optional agent boundaries. No feature is represented as implemented.</desc>
+  <defs>
+    <style>text{font-family:system-ui,-apple-system,sans-serif;fill:#191C22}.small{font-size:13px;fill:#525B68}.label{font-size:12px;font-weight:600;letter-spacing:1.6px;fill:#244FC4}.head{font-size:19px;font-weight:600}.box{fill:#fff;stroke:#757A85;stroke-width:1.3}.line{stroke:#757A85;stroke-width:1.5;fill:none}</style>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0l10 5-10 5z" fill="#757A85"/></marker>
+  </defs>
+  <rect x="1" y="1" width="958" height="398" rx="20" fill="#F1F2F4" stroke="#D1D5DB"/>
+  <text x="36" y="39" class="label">DESIGN SPECIFICATION · PLANNED</text>
+  <rect class="box" x="36" y="61" width="888" height="76" rx="11"/>
+  <rect x="53" y="77" width="32" height="32" rx="8" fill="#244FC4"/>
+  <path d="M60 89h18M60 96h12" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
+  <text x="99" y="92" class="head">Native desktop window</text>
+  <text x="99" y="113" class="small">Blood · keyboard and IME · page-first chrome</text>
+  <path class="line" d="M480 137v22" marker-end="url(#arrow)"/>
+  <rect x="36" y="161" width="888" height="66" rx="11" fill="#E5E9F0" stroke="#244FC4" stroke-width="1.5"/>
+  <text x="56" y="188" class="head">Browser-owned broker</text>
+  <text x="56" y="209" class="small">Commands · navigation generations · permission prompts · lifecycle budgets</text>
+  <path class="line" d="M480 227v18M146 245h668M146 245v21M369 245v21M591 245v21M814 245v21"/>
+  <g transform="translate(36 268)"><rect class="box" width="220" height="90" rx="10"/><text x="14" y="27" class="head">Renderer</text><text x="14" y="49" class="small">Blood engine</text><text x="14" y="67" class="small">Isolated site context</text></g>
+  <g transform="translate(259 268)"><rect class="box" width="220" height="90" rx="10"/><text x="14" y="27" class="head">Network</text><text x="14" y="49" class="small">Audited TLS and policy</text><text x="14" y="67" class="small">Partitioned requests</text></g>
+  <g transform="translate(482 268)"><rect class="box" width="220" height="90" rx="10"/><text x="14" y="27" class="head">Storage</text><text x="14" y="49" class="small">Local profiles</text><text x="14" y="67" class="small">Session checkpoints</text></g>
+  <g transform="translate(705 268)"><rect class="box" width="219" height="90" rx="10" stroke-dasharray="5 3"/><text x="14" y="27" class="head">Optional agent</text><text x="14" y="49" class="small">Scoped consent</text><text x="14" y="67" class="small">Disabled by default</text></g>
+  <text x="36" y="384" class="small">Architecture concept · not a working implementation or a security certification.</text>
+</svg>
