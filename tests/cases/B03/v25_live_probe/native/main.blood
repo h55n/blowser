@@ -94,133 +94,25 @@ priv fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
     move cmds
 }
 
-priv fn bounded(v: f32, limit: u64) -> u64 {
-    if !(v > 0.0) { return 0 }
-    let n = v.to_u64()
-    if n > limit { limit } else { n }
+priv fn inside(r: ui.Rect, vp: ui.Size) -> bool {
+    r.x >= 0.0 && r.y >= 0.0 && r.w > 0.0 && r.h > 0.0 && r.x + r.w <= vp.w && r.y + r.h <= vp.h
 }
 
-@derive(Copy, Eq)
-priv enum ExpectedInk { Primary, Secondary }
-
-priv struct PixelEvidence { dark: u64 = 0, pale: u64 = 0, primary: u64 = 0, secondary: u64 = 0 }
-
-priv fn near_channel(actual: u8, expected: u64) -> bool {
-    let a = actual.to_u64()
-    a + 4 >= expected && a <= expected + 4
-}
-
-priv fn observe_pixel(mut counts: PixelEvidence, b: u8, g: u8, red: u8) {
-    if b < 100 && g < 100 && red < 100 { counts.dark += 1 }
-    if b > 220 && g > 220 && red > 220 { counts.pale += 1 }
-    if near_channel(red, 25) && near_channel(g, 28) && near_channel(b, 34) { counts.primary += 1 }
-    if near_channel(red, 82) && near_channel(g, 91) && near_channel(b, 104) { counts.secondary += 1 }
-}
-
-priv fn token_count(counts: PixelEvidence, expected: ExpectedInk) -> u64 {
-    if expected == ExpectedInk.Primary { counts.primary } else { counts.secondary }
-}
-
-priv fn passes_palette(counts: PixelEvidence, expected: ExpectedInk) -> bool {
-    token_count(counts, expected) >= 16 && counts.pale >= 16
-}
-
-priv fn verify_classifier_controls() -> bool needs { std.sys.Stdio } {
-    let blank = PixelEvidence {}
-    let primary = PixelEvidence {}
-    let secondary = PixelEvidence {}
-    let insufficient = PixelEvidence {}
-    let wrong = PixelEvidence {}
-    for i in 0u64..32u64 {
-        observe_pixel(mut blank, 255u8, 255u8, 255u8)
-        if i < 16 {
-            observe_pixel(mut primary, 34u8, 28u8, 25u8)
-            observe_pixel(mut secondary, 104u8, 91u8, 82u8)
-            observe_pixel(mut wrong, 5u8, 5u8, 5u8)
-        } else {
-            observe_pixel(mut primary, 255u8, 255u8, 255u8)
-            observe_pixel(mut secondary, 244u8, 242u8, 241u8)
-            observe_pixel(mut wrong, 255u8, 255u8, 255u8)
-        }
-        if i < 15 { observe_pixel(mut insufficient, 34u8, 28u8, 25u8) }
-        else { observe_pixel(mut insufficient, 255u8, 255u8, 255u8) }
-    }
-    let ok = passes_palette(primary, .Primary) && passes_palette(secondary, .Secondary)
-        && !passes_palette(primary, .Secondary) && !passes_palette(secondary, .Primary)
-        && !passes_palette(blank, .Primary) && !passes_palette(blank, .Secondary)
-        && !passes_palette(wrong, .Primary) && !passes_palette(wrong, .Secondary)
-        && !passes_palette(insufficient, .Primary)
-        && !near_channel(109u8, 104) && near_channel(108u8, 104) && near_channel(100u8, 104) && !near_channel(99u8, 104)
-    std.sys.Stdio.eprintln("chrome palette synthetic classifier controls ok=$ok; exact role, blank, wrong palette, 15 samples, tolerance boundaries")
-    ok
-}
-
-priv fn ink_region(pixels: buf<u8>, pw: u64, ph: u64, label: str, rect: Option<ui.Rect>, expected: ExpectedInk) -> bool needs { std.sys.Stdio } {
-    let .Some(r) = rect else { std.sys.Stdio.eprintln("chrome region=$label missing key"); return false }
-    std.sys.Stdio.eprintln("chrome region=$label rect logical x=${r.x} y=${r.y} w=${r.w} h=${r.h}")
-    let x0 = bounded(r.x, pw)
-    let x1 = bounded(r.x + r.w, pw)
-    let y0 = bounded(r.y, ph)
-    let y1 = bounded(r.y + r.h, ph)
-    std.sys.Stdio.eprintln("chrome region=$label bounds physical x0=$x0 y0=$y0 x1=$x1 y1=$y1")
-    if x0 >= x1 || y0 >= y1 { std.sys.Stdio.eprintln("chrome region=$label empty clipped rectangle"); return false }
-    let counts = PixelEvidence {}
-    for y in y0..y1 {
-        for x in x0..x1 {
-            let at = (y * pw + x) * 4
-            let b = pixels.get(at)
-            let g = pixels.get(at + 1)
-            let red = pixels.get(at + 2)
-            observe_pixel(mut counts, b, g, red)
-        }
-    }
-    let matched = token_count(counts, expected)
-    let expected_name = if expected == ExpectedInk.Primary { "primary #191c22" } else { "secondary #525b68" }
-    std.sys.Stdio.eprintln("chrome region=$label old_dark=${counts.dark} pale=${counts.pale} primary=${counts.primary} secondary=${counts.secondary} expected=$expected_name match=$matched tolerance=4 min_each=16")
-    let ok = passes_palette(counts, expected)
-    if !ok { std.sys.Stdio.eprintln("chrome region=$label token/pale threshold failed") }
-    ok
-}
-
-priv fn verify_frame(w: ui.Scene<Msg>, sh: ui.Window, label: str, selected: u64) -> bool needs { ui.WindowHost, std.sys.Stdio } {
-    let size = sh.pixel_size()
-    let pw = size.w.to_u64()
-    let ph = size.h.to_u64()
-    let total = size.byte_len()
+priv fn verify_layout(w: ui.Scene<Msg>) -> bool needs { std.sys.Stdio } {
     let vp = w.vp()
-    std.sys.Stdio.eprintln("chrome frame=$label physical width=$pw height=$ph logical_width=${vp.w} logical_height=${vp.h} total=$total")
-    if pw < 480 || ph < 360 || pw > 1600 || ph > 1000 || pw.to_f32() != vp.w || ph.to_f32() != vp.h { std.sys.Stdio.eprintln("chrome frame=$label dimension mismatch or unsupported configured scale; read skipped"); return false }
-    let pixels: buf<u8> = std.buf.filled<u8>(total, 0u8)
-    let got = {
-        let dst: [u8] = std.buf.slice_u8_mut(mut pixels, 0, total)
-        sh.read_pixels(mut dst)
-    }
-    std.sys.Stdio.eprintln("chrome frame=$label read_pixels=$got total=$total")
-    if got != total { std.sys.Stdio.eprintln("chrome frame=$label incomplete readback"); return false }
+    if vp.w < 480.0 || vp.h < 360.0 || vp.w > 1600.0 || vp.h > 1000.0 { return false }
     let root = ui.key("root")
-    let a_rect = w.rect_of(root.child("tabs").child("tab-a"))
-    let b_rect = w.rect_of(root.child("tabs").child("tab-b"))
-    let field_rect = w.rect_of(root.child("toolbar").child("address"))
-    let title_rect = w.rect_of(root.child("surface").child("heading"))
-    let a_ok = ink_region(pixels, pw, ph, "tab-a", a_rect, if selected == 1 { .Primary } else { .Secondary })
-    let b_ok = ink_region(pixels, pw, ph, "tab-b", b_rect, if selected == 2 { .Primary } else { .Secondary })
-    let field_ok = ink_region(pixels, pw, ph, "address", field_rect, .Primary)
-    let title_ok = ink_region(pixels, pw, ph, "heading", title_rect, .Primary)
-    let .Some(a) = a_rect else { return false }
-    let .Some(b) = b_rect else { return false }
-    let .Some(address) = field_rect else { return false }
-    let .Some(title) = title_rect else { return false }
+    let .Some(a) = w.rect_of(root.child("tabs").child("tab-a")) else { return false }
+    let .Some(b) = w.rect_of(root.child("tabs").child("tab-b")) else { return false }
+    let .Some(address) = w.rect_of(root.child("toolbar").child("address")) else { return false }
+    let .Some(title) = w.rect_of(root.child("surface").child("heading")) else { return false }
+    let .Some(finish) = w.rect_of(root.child("surface").child("finish")) else { return false }
     let tab_a_right = a.x + a.w
     let tab_a_bottom = a.y + a.h
     let address_bottom = address.y + address.h
-    std.sys.Stdio.eprintln("chrome frame=$label expected tab-a-right=$tab_a_right <= tab-b-left=${b.x}; address-width=${address.w} >= 100; tab-a-bottom=$tab_a_bottom <= address-top=${address.y}; address-bottom=$address_bottom <= heading-top=${title.y}")
-    if tab_a_right > b.x || address.w < 100.0 || tab_a_bottom > address.y || address_bottom > title.y {
-        std.sys.Stdio.eprintln("chrome frame=$label geometry threshold failed")
-        return false
-    }
-    let result = a_ok && b_ok && field_ok && title_ok
-    std.sys.Stdio.eprintln("chrome frame=$label regions_ok=$result")
-    result
+    std.sys.Stdio.eprintln("chrome live logical geometry tab-a-right=$tab_a_right <= tab-b-left=${b.x}; address-width=${address.w} >= 100; tab-a-bottom=$tab_a_bottom <= address-top=${address.y}; address-bottom=$address_bottom <= heading-top=${title.y}")
+    inside(a,vp) && inside(b,vp) && inside(address,vp) && inside(title,vp) && inside(finish,vp)
+        && tab_a_right <= b.x && address.w >= 100.0 && tab_a_bottom <= address.y && address_bottom <= title.y
 }
 
 priv fn rect_text(r: Option<ui.Rect>) -> str {
@@ -228,7 +120,7 @@ priv fn rect_text(r: Option<ui.Rect>) -> str {
     "${b.x},${b.y},${b.w},${b.h}"
 }
 
-priv fn observe(w: ui.Scene<Msg>, sh: ui.Window, s: State, seq: u64, generation: u64, present_attempts: u64, offscreen_attempts: u64) needs { ui.WindowHost, std.sys.Stdio } {
+priv fn observe(w: ui.Scene<Msg>, sh: ui.Window, s: State, seq: u64, generation: u64, present_attempts: u64) needs { ui.WindowHost, std.sys.Stdio } {
     let root = ui.key("root")
     let tab_a = root.child("tabs").child("tab-a")
     let tab_b = root.child("tabs").child("tab-b")
@@ -241,13 +133,17 @@ priv fn observe(w: ui.Scene<Msg>, sh: ui.Window, s: State, seq: u64, generation:
     let address = blowser.chrome.address(s.panel)
     let feedback = match s.feedback { .Ready => "ready", .LocalIntent => "intent", .Refused => "refused", .MenuInfo => "menu" }
     let vp = w.vp()
-    let px = sh.pixel_size()
-    let ok = verify_frame(w, sh, "live", key.id)
-    std.sys.Stdio.eprintln("LIVE seq=$seq generation=$generation presents=$present_attempts offscreen=$offscreen_attempts width=${vp.w} height=${vp.h} pxw=${px.w} pxh=${px.h} selected=${key.id} address=$address feedback=$feedback focus=$focused ok=$ok a=${rect_text(w.rect_of(tab_a))} b=${rect_text(w.rect_of(tab_b))} field=${rect_text(w.rect_of(field))} heading=${rect_text(w.rect_of(heading))} finish=${rect_text(w.rect_of(finish))}")
+    let scale = match sh.window_display() { .Some(display) => display.scale, .None => 0.0 }
+    let layout_ok = verify_layout(w) && scale == 1.0
+    std.sys.Stdio.eprintln("LIVE seq=$seq generation=$generation presents=$present_attempts width=${vp.w} height=${vp.h} display_scale=$scale selected=${key.id} address=$address feedback=$feedback focus=$focused layout_ok=$layout_ok a=${rect_text(w.rect_of(tab_a))} b=${rect_text(w.rect_of(tab_b))} field=${rect_text(w.rect_of(field))} heading=${rect_text(w.rect_of(heading))} finish=${rect_text(w.rect_of(finish))}")
 }
 
 priv fn run() -> u8 needs { ui.WindowHost, std.sys.Stdio } {
-    if !verify_classifier_controls() { return 13 }
+    // Official Blood v25 shell_linux.c (f79f0722…), lines 1637–1643:
+    // Standard/XCB has only a live swapchain; offscreen submission returns ENOSYS.
+    // wgpu_linux.c (b6899595…), lines 1913–1935: native readback/save requires headless.
+    // The separately qualified PR53 headless fixture remains unchanged.
+    std.sys.Stdio.eprintln("LIVE mode=standard-XCB readback=unsupported-by-v25-design; mapped XID pixels verified independently")
     let sh = ui.Window.open(W.to_f32(), H.to_f32(), "Blowser live native synthetic fixture", ui.tokens.Theme.Light, ui.SurfaceMode.Standard {})
     if !sh.is_open() { return 2 }
     defer sh.close()
@@ -261,13 +157,11 @@ priv fn run() -> u8 needs { ui.WindowHost, std.sys.Stdio } {
     let kind = w.step_with(s, mut sh, text, draw)
     if kind is ui.engine.FrameKind.Idle { return 5 }
     let initial_active = w.wants_frame()
-    let first_offscreen_us = sh.present_offscreen(mut w, kind, initial_active)
     let first_present_us = sh.present(mut w, kind, initial_active)
-    std.sys.Stdio.eprintln("LIVE submit initial onscreen_result_us=$first_present_us offscreen_result_us=$first_offscreen_us active=$initial_active pending_after=${sh.has_pending_submit()}")
+    std.sys.Stdio.eprintln("LIVE submit initial onscreen_result_us=$first_present_us active=$initial_active pending_after=${sh.has_pending_submit()}")
     let seq: u64 = 1
     let generation: u64 = 1
     let present_attempts: u64 = 1
-    let offscreen_attempts: u64 = 1
     let last_requested_active = initial_active
     let last_w = w.vp().w
     let last_h = w.vp().h
@@ -275,7 +169,7 @@ priv fn run() -> u8 needs { ui.WindowHost, std.sys.Stdio } {
     let last_address = blowser.chrome.address(s.panel).clone()
     let last_feedback = s.feedback
     let last_revision = s.revision
-    observe(w, sh, s, seq, generation, present_attempts, offscreen_attempts)
+    observe(w, sh, s, seq, generation, present_attempts)
     while !s.finished {
         let active_before_poll = w.wants_frame()
         let open = {
@@ -291,12 +185,6 @@ priv fn run() -> u8 needs { ui.WindowHost, std.sys.Stdio } {
         // needs_active_disarm/last_onscreen_active are internal; track public requests
         // and the pre-poll active state, not private host fields (run.blood/shell.blood).
         let disarm = sh.is_open() && !active && (last_requested_active || active_before_poll)
-        let offscreen_requested = new_frame || sh.has_pending_offscreen()
-        if offscreen_requested {
-            let offscreen_us = sh.present_offscreen(mut w, frame_kind, active)
-            offscreen_attempts += 1
-            std.sys.Stdio.eprintln("LIVE submit offscreen attempt=$offscreen_attempts result_us=$offscreen_us new_frame=$new_frame")
-        }
         let present_requested = new_frame || pending || disarm
         if present_requested {
             let present_us = sh.present(mut w, frame_kind, active)
@@ -309,9 +197,9 @@ priv fn run() -> u8 needs { ui.WindowHost, std.sys.Stdio } {
         if resized { generation += 1 }
         let focus = w.focused()
         let address = blowser.chrome.address(s.panel)
-        if resized || new_frame || present_requested || offscreen_requested || focus != last_focus || address != last_address || s.feedback != last_feedback || s.revision != last_revision || s.finished {
+        if resized || new_frame || present_requested || focus != last_focus || address != last_address || s.feedback != last_feedback || s.revision != last_revision || s.finished {
             seq += 1
-            observe(w, sh, s, seq, generation, present_attempts, offscreen_attempts)
+            observe(w, sh, s, seq, generation, present_attempts)
         }
         last_w = viewport.w
         last_h = viewport.h

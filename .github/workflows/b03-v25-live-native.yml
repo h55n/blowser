@@ -295,14 +295,14 @@ jobs:
           python3 "$root/out/extract.py" tar "$root/owned-probe.tar" "$root/source"
           project="$root/source/$owned"
           cat > "$root/out/owned-source.sha256" <<'HASH'
-          c8267dea5aaf6c969c63edadbaa0f30637962377d4b894a6117460e37acfba56  native/main.blood
+          7bf62ae3773601fa5211b77d23535e7f73f0397cbf32a060d357d0c4eec365b4  native/main.blood
           c1e2a126f4a3d8f881c8779eced939ab66e328080ad9f9219ffb4dfd8a749a4a  native/package.blood
           c2a8e499acb4e2fabf4670edaf3529e25720c4c425d0c1943cad0b9872dc61ff  pure/chrome.blood
           9bfc1c690ae5f2200718999b6114f2164b6dc97439e02b4e833d054f99b31c86  pure/chrome_tests.blood
           012d74fed9483b06fae21ea6be2c7a54132bb6d90cfe145b2108d428a270daf1  pure/package.blood
           661f2312fca82d434a63db040c9e62b98aab1f2f22588795d8fed59bf965317f  pure/review_regression_tests.blood
           aa578c50a5a432e7d5fe620997936ff126fc80bff3d9a0f14d88243e5522abf9  workspace.blood
-          4eb57abfefb38497625f77c35c7057558540755440b5fa67aaaeb91754107360  live_x11.py
+          470cfaffdc13d744d6a1f2998aebfd6606fbcc748f43ed4dbe6f59286fe0048f  live_x11.py
           HASH
           verify_owned() { (cd "$project" && sha256sum -c "$root/out/owned-source.sha256"); }
           verify_owned
@@ -525,6 +525,8 @@ jobs:
           # A real authenticated X11 server on a fresh disposable display. No headless
           # renderer flag, -ac, external desktop access, or host/system display changes.
           python3 "$root/out/guard.py" 180 "$root" "$root/out/live-driver.log" /usr/bin/xvfb-run -a -s '-screen 0 1600x1000x24 -dpi 96 -nolisten tcp' /usr/bin/python3 "$project/live_x11.py" "$root" "$root/out/chrome-live-probe"
+          grep -F 'Mapped-pixel classifier synthetic controls PASS' "$root/out/live-driver.log"
+          grep -F 'LIVE mode=standard-XCB readback=unsupported-by-v25-design' "$root/out/live-driver.log"
           grep -F '"settled_passed": 5' "$root/out/live-driver.log"
           grep -F '"rapid_passed": 5' "$root/out/live-driver.log"
           grep -F 'LIVE fixture exit verified' "$root/out/live-driver.log"

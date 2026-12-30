@@ -37,13 +37,12 @@ def parse_records():
             parts = line[5:].split(" ")
             values = dict(p.split("=",1) for p in parts)
             assert len(parts)==len(values)
-            for key in ("seq","generation","presents","offscreen","pxw","pxh","selected"): values[key] = int(values[key])
-            for key in ("width","height"): values[key] = float(values[key])
+            for key in ("seq","generation","presents","selected"): values[key] = int(values[key])
+            for key in ("width","height","display_scale"): values[key] = float(values[key])
             if records:
                 assert values["seq"] == records[-1]["seq"]+1
                 assert values["generation"] >= records[-1]["generation"]
                 assert values["presents"] >= records[-1]["presents"]
-                assert values["offscreen"] >= records[-1]["offscreen"]
             records.append(values)
     return records
 
@@ -130,15 +129,7 @@ def png_write(image,path):
     assert i==len(check)
     return {"png_dimensions":[w,h],"png_bytes":len(check),"png_sha256":hashlib.sha256(check).hexdigest()}
 
-def capture(xid,record,label,final=False):
-    require_owned_window(xid)
-    expected=(int(record["width"]),int(record["height"]))
-    assert geometry(xid)==expected==(record["pxw"],record["pxh"])
-    assert record["ok"]=="true"
-    path=OUT/(label+".xwd")
-    assert not path.exists()
-    cmd("xwd","-silent","-id",xid,"-out",str(path))
-    image=xwd_decode(path,expected)
+def validate_mapped_pixels(image,record,label):
     roles={"a": (25,28,34) if record["selected"]==1 else (82,91,104),
            "b": (25,28,34) if record["selected"]==2 else (82,91,104),
            "field":(25,28,34),"heading":(25,28,34)}
@@ -154,7 +145,7 @@ def capture(xid,record,label,final=False):
         counts[key]={"token":token,"matched":matched,"pale":pale}
         assert matched>=16 and pale>=16,(label,key,counts[key])
     frame_token=(241,242,244)
-    width,height=expected
+    _,width,height,_,_,_=image
     bands={"top":(range(width),range(2,6)),
            "bottom":(range(width),range(height-6,height-2)),
            "left":(range(2,6),range(height)),
@@ -168,6 +159,45 @@ def capture(xid,record,label,final=False):
                 matched+=near(rgb_at(image,xx,yy),frame_token)
         edges[edge]={"matched":matched,"total":total,"token":frame_token}
         assert matched==total and total>0,(label,edge,edges[edge])
+    return counts,edges
+
+def verify_mapped_negative_controls():
+    # Synthetic classifier controls only; never an actual screenshot or artifact.
+    # The exact mapped validator above must reject blank/wrong token/insufficient
+    # samples and an uncovered edge, while actual XWD proof remains mandatory.
+    width,height=80,60
+    record={"width":width,"height":height,"selected":2,
+            "a":"8,8,20,6","b":"30,8,20,6","field":"8,20,32,6","heading":"8,36,32,6"}
+    def make(case):
+        pixels=bytearray(bytes((244,242,241,0))*(width*height))
+        for key,token in (("a",(82,91,104)),("b",(25,28,34)),("field",(25,28,34)),("heading",(25,28,34))):
+            x,y,w,h=map(int,rect(record,key))
+            rgb=token if case!="wrong" or key!="a" else (25,28,34)
+            n=0 if case=="blank" else 15 if case=="short" and key=="b" else 16
+            for j in range(n):
+                pos=((y+j//w)*width+x+j%w)*4
+                pixels[pos:pos+4]=bytes((rgb[2],rgb[1],rgb[0],0))
+        if case=="stale-right":
+            pos=(height//2*width+width-3)*4
+            pixels[pos:pos+4]=b"\0\0\0\0"
+        return bytes(pixels),width,height,width*4,0,"little"
+    validate_mapped_pixels(make("valid"),record,"synthetic-positive")
+    for case in ("blank","wrong","short","stale-right"):
+        try:validate_mapped_pixels(make(case),record,"synthetic-"+case)
+        except AssertionError:pass
+        else:raise AssertionError("synthetic negative accepted: "+case)
+    print("Mapped-pixel classifier synthetic controls PASS (blank, wrong role, short count, uncovered edge rejected)",flush=True)
+
+def capture(xid,record,label,final=False):
+    require_owned_window(xid)
+    expected=(int(record["width"]),int(record["height"]))
+    assert geometry(xid)==expected
+    assert record["layout_ok"]=="true" and record["display_scale"]==1.0
+    path=OUT/(label+".xwd")
+    assert not path.exists()
+    cmd("xwd","-silent","-id",xid,"-out",str(path))
+    image=xwd_decode(path,expected)
+    counts,edges=validate_mapped_pixels(image,record,label)
     receipt={"case":label,"xid":xid,"owned_window_pid":proc.pid,"actual_x11_geometry":expected,"native_observation":record,
              "mapped_x11_token_pixels":counts,"mapped_x11_complete_edge_bands":edges,"xwd_sha256":hashlib.sha256(path.read_bytes()).hexdigest()}
     if final:
@@ -176,7 +206,9 @@ def capture(xid,record,label,final=False):
     return receipt
 
 def stable(r,w,h,selected=2):
-    return (r["width"],r["height"]) == (w,h) == (r["pxw"],r["pxh"]) and r["ok"]=="true" and r["selected"]==selected
+    return (r["width"],r["height"]) == (w,h) and r["layout_ok"]=="true" and r["display_scale"]==1.0 and r["selected"]==selected
+
+verify_mapped_negative_controls()
 
 with LOG.open("x") as output:
     proc=subprocess.Popen([str(BINARY)],cwd=ROOT,stdout=output,stderr=subprocess.STDOUT)
