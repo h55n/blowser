@@ -1,0 +1,239 @@
+{
+ "runs": [
+  {
+   "run": 0,
+   "start_class": null,
+   "compositor_rect": {
+    "x": 50,
+    "y": 40,
+    "width": 1083,
+    "height": 681
+   },
+   "failure_class": null,
+   "configures_after_burst": [
+    "B03 RESIZE w16=8000 h16=5440",
+    "B03 RESIZE w16=10544 h16=6928",
+    "B03 RESIZE w16=13936 h16=8912",
+    "B03 RESIZE w16=17328 h16=10896"
+   ],
+   "final_configure_late_s": null
+  },
+  {
+   "run": 1,
+   "start_class": null,
+   "compositor_rect": {
+    "x": 50,
+    "y": 40,
+    "width": 1083,
+    "height": 681
+   },
+   "failure_class": "client_configure",
+   "configures_after_burst": [
+    "B03 RESIZE w16=8000 h16=5440",
+    "B03 RESIZE w16=11392 h16=7424",
+    "B03 RESIZE w16=15632 h16=9904"
+   ],
+   "final_configure_late_s": null
+  },
+  {
+   "run": 2,
+   "start_class": null,
+   "compositor_rect": {
+    "x": 50,
+    "y": 40,
+    "width": 1083,
+    "height": 681
+   },
+   "failure_class": "client_configure",
+   "configures_after_burst": [
+    "B03 RESIZE w16=8000 h16=5440",
+    "B03 RESIZE w16=10544 h16=6928",
+    "B03 RESIZE w16=13088 h16=8416",
+    "B03 RESIZE w16=16480 h16=10400"
+   ],
+   "final_configure_late_s": null
+  },
+  {
+   "run": 3,
+   "start_class": null,
+   "compositor_rect": {
+    "x": 50,
+    "y": 40,
+    "width": 1083,
+    "height": 681
+   },
+   "failure_class": "client_configure",
+   "configures_after_burst": [
+    "B03 RESIZE w16=8000 h16=5440",
+    "B03 RESIZE w16=11392 h16=7424",
+    "B03 RESIZE w16=14784 h16=9408"
+   ],
+   "final_configure_late_s": null
+  },
+  {
+   "run": 4,
+   "start_class": null,
+   "compositor_rect": {
+    "x": 50,
+    "y": 40,
+    "width": 1083,
+    "height": 681
+   },
+   "failure_class": "client_configure",
+   "configures_after_burst": [
+    "B03 RESIZE w16=8000 h16=5440",
+    "B03 RESIZE w16=10544 h16=6928",
+    "B03 RESIZE w16=13936 h16=8912"
+   ],
+   "final_configure_late_s": null
+  },
+  {
+   "run": 5,
+   "start_class": null,
+   "compositor_rect": {
+    "x": 50,
+    "y": 40,
+    "width": 1083,
+    "height": 681
+   },
+   "failure_class": "client_configure",
+   "configures_after_burst": [
+    "B03 RESIZE w16=8000 h16=5440",
+    "B03 RESIZE w16=10544 h16=6928",
+    "B03 RESIZE w16=13088 h16=8416",
+    "B03 RESIZE w16=16480 h16=10400"
+   ],
+   "final_configure_late_s": null
+  },
+  {
+   "run": 6,
+   "start_class": null,
+   "compositor_rect": {
+    "x": 50,
+    "y": 40,
+    "width": 1083,
+    "height": 681
+   },
+   "failure_class": "client_configure",
+   "configures_after_burst": [
+    "B03 RESIZE w16=8000 h16=5440",
+    "B03 RESIZE w16=10544 h16=6928",
+    "B03 RESIZE w16=13088 h16=8416",
+    "B03 RESIZE w16=16480 h16=10400"
+   ],
+   "final_configure_late_s": null
+  },
+  {
+   "run": 7,
+   "start_class": null,
+   "compositor_rect": {
+    "x": 50,
+    "y": 40,
+    "width": 1083,
+    "height": 681
+   },
+   "failure_class": null,
+   "configures_after_burst": [
+    "B03 RESIZE w16=8000 h16=5440",
+    "B03 RESIZE w16=10544 h16=6928",
+    "B03 RESIZE w16=13936 h16=8912",
+    "B03 RESIZE w16=17328 h16=10896"
+   ],
+   "final_configure_late_s": null
+  },
+  {
+   "run": 8,
+   "start_class": null,
+   "compositor_rect": {
+    "x": 50,
+    "y": 40,
+    "width": 1083,
+    "height": 681
+   },
+   "failure_class": "client_configure",
+   "configures_after_burst": [
+    "B03 RESIZE w16=8000 h16=5440",
+    "B03 RESIZE w16=10544 h16=6928",
+    "B03 RESIZE w16=12240 h16=7920",
+    "B03 RESIZE w16=15632 h16=9904"
+   ],
+   "final_configure_late_s": null
+  },
+  {
+   "run": 9,
+   "start_class": null,
+   "compositor_rect": {
+    "x": 50,
+    "y": 40,
+    "width": 924,
+    "height": 588
+   },
+   "failure_class": "compositor_transaction",
+   "configures_after_burst": [
+    "B03 RESIZE w16=8000 h16=5440",
+    "B03 RESIZE w16=11392 h16=7424",
+    "B03 RESIZE w16=14784 h16=9408"
+   ],
+   "final_configure_late_s": null
+  }
+ ],
+ "burst": [
+  [
+   500,
+   340
+  ],
+  [
+   553,
+   371
+  ],
+  [
+   606,
+   402
+  ],
+  [
+   659,
+   433
+  ],
+  [
+   712,
+   464
+  ],
+  [
+   765,
+   495
+  ],
+  [
+   818,
+   526
+  ],
+  [
+   871,
+   557
+  ],
+  [
+   924,
+   588
+  ],
+  [
+   977,
+   619
+  ],
+  [
+   1030,
+   650
+  ],
+  [
+   1083,
+   681
+  ]
+ ],
+ "teardown": {
+  "probe": "killed",
+  "sway": "terminated"
+ },
+ "classes": {
+  "None": 2,
+  "client_configure": 7,
+  "compositor_transaction": 1
+ }
+}

@@ -1,0 +1,83 @@
+test_own_process_reads_complete (__main__.Memory.test_own_process_reads_complete) ... FAIL
+test_unreadable_pid_is_reported_incomplete (__main__.Memory.test_unreadable_pid_is_reported_incomplete) ... FAIL
+test_good_resize_passes (__main__.ResizeClasses.test_good_resize_passes) ... ERROR
+test_present_failure_is_its_own_class (__main__.ResizeClasses.test_present_failure_is_its_own_class) ... ERROR
+test_honoured_scales_pass_b03_2 (__main__.Scale.test_honoured_scales_pass_b03_2) ... ok
+test_scale_mismatch_fails_b03_2 (__main__.Scale.test_scale_mismatch_fails_b03_2) ... FAIL
+test_fresh_configure_settles (__main__.Settle.test_fresh_configure_settles) ... ok
+test_stale_configure_line_is_not_evidence (__main__.Settle.test_stale_configure_line_is_not_evidence) ... FAIL
+test_stale_rect_is_not_evidence (__main__.Settle.test_stale_rect_is_not_evidence) ... FAIL
+
+======================================================================
+ERROR: test_good_resize_passes (__main__.ResizeClasses.test_good_resize_passes)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/basered/test_harness.py", line 156, in test_good_resize_passes
+    step = R.resize_step(env, probe, 1000, 700, 'good')
+           ^^^^^^^^^^^^^
+AttributeError: module 'run_b03' has no attribute 'resize_step'
+
+======================================================================
+ERROR: test_present_failure_is_its_own_class (__main__.ResizeClasses.test_present_failure_is_its_own_class)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/basered/test_harness.py", line 149, in test_present_failure_is_its_own_class
+    step = R.resize_step(env, probe, 1000, 700, 'present-fail')
+           ^^^^^^^^^^^^^
+AttributeError: module 'run_b03' has no attribute 'resize_step'
+
+======================================================================
+FAIL: test_own_process_reads_complete (__main__.Memory.test_own_process_reads_complete)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/basered/test_harness.py", line 186, in test_own_process_reads_complete
+    self.assertIsInstance(m, dict, 'pss_tree must report status, not a bare total')
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ([31852, 31853], 15482) is not an instance of <class 'dict'> : pss_tree must report status, not a bare total
+
+======================================================================
+FAIL: test_unreadable_pid_is_reported_incomplete (__main__.Memory.test_unreadable_pid_is_reported_incomplete)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/basered/test_harness.py", line 180, in test_unreadable_pid_is_reported_incomplete
+    self.assertIsInstance(m, dict, 'pss_tree must report status, not a bare total')
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ([4206649], 0) is not an instance of <class 'dict'> : pss_tree must report status, not a bare total
+
+======================================================================
+FAIL: test_scale_mismatch_fails_b03_2 (__main__.Scale.test_scale_mismatch_fails_b03_2)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/basered/test_harness.py", line 167, in test_scale_mismatch_fails_b03_2
+    self.assertEqual(results['B03-2']['result'], 'fail')
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'pass' != 'fail'
+- pass
++ fail
+
+
+======================================================================
+FAIL: test_stale_configure_line_is_not_evidence (__main__.Settle.test_stale_configure_line_is_not_evidence)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/basered/test_harness.py", line 114, in test_stale_configure_line_is_not_evidence
+    self.assertIsNone(configured)
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^
+AssertionError: 'B03 RESIZE w16=12432 h16=8880' is not None
+
+======================================================================
+FAIL: test_stale_rect_is_not_evidence (__main__.Settle.test_stale_rect_is_not_evidence)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/basered/test_harness.py", line 125, in test_stale_rect_is_not_evidence
+    self.assertEqual(cls, 'compositor_transaction')
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'unsettled' != 'compositor_transaction'
+- unsettled
++ compositor_transaction
+
+
+----------------------------------------------------------------------
+Ran 9 tests in 10.675s
+
+FAILED (failures=5, errors=2)

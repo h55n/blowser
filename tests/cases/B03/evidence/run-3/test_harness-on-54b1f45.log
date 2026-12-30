@@ -1,0 +1,52 @@
+test_own_process_reads_complete (__main__.Memory.test_own_process_reads_complete) ... ERROR
+test_unreadable_pid_is_reported_incomplete (__main__.Memory.test_unreadable_pid_is_reported_incomplete) ... FAIL
+test_drift_before_capture_fails_the_step (__main__.ResizeClasses.test_drift_before_capture_fails_the_step) ... FAIL
+test_good_resize_passes (__main__.ResizeClasses.test_good_resize_passes) ... ok
+test_present_failure_is_its_own_class (__main__.ResizeClasses.test_present_failure_is_its_own_class) ... ok
+test_honoured_scales_pass_b03_2 (__main__.Scale.test_honoured_scales_pass_b03_2) ... ok
+test_scale_mismatch_fails_b03_2 (__main__.Scale.test_scale_mismatch_fails_b03_2) ... ok
+test_fresh_configure_settles (__main__.Settle.test_fresh_configure_settles) ... ok
+test_rect_drift_after_configure_is_not_success (__main__.Settle.test_rect_drift_after_configure_is_not_success) ... FAIL
+test_stale_configure_line_is_not_evidence (__main__.Settle.test_stale_configure_line_is_not_evidence) ... ok
+test_stale_rect_is_not_evidence (__main__.Settle.test_stale_rect_is_not_evidence) ... ok
+
+======================================================================
+ERROR: test_own_process_reads_complete (__main__.Memory.test_own_process_reads_complete)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/base54/test_harness.py", line 214, in test_own_process_reads_complete
+    self.assertEqual(list(m['start_ticks']), [os.getpid()])
+                          ~^^^^^^^^^^^^^^^
+KeyError: 'start_ticks'
+
+======================================================================
+FAIL: test_unreadable_pid_is_reported_incomplete (__main__.Memory.test_unreadable_pid_is_reported_incomplete)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/base54/test_harness.py", line 207, in test_unreadable_pid_is_reported_incomplete
+    self.assertIsNone(m['pss_kib'], 'an incomplete sample must not report a total')
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 is not None : an incomplete sample must not report a total
+
+======================================================================
+FAIL: test_drift_before_capture_fails_the_step (__main__.ResizeClasses.test_drift_before_capture_fails_the_step)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/base54/test_harness.py", line 158, in test_drift_before_capture_fails_the_step
+    self.assertEqual(step['failure_class'], 'rect_drift')
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'rect_drift'
+
+======================================================================
+FAIL: test_rect_drift_after_configure_is_not_success (__main__.Settle.test_rect_drift_after_configure_is_not_success)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/tmp/base54/test_harness.py", line 150, in test_rect_drift_after_configure_is_not_success
+    self.assertEqual(cls, 'rect_drift')
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+AssertionError: None != 'rect_drift'
+
+----------------------------------------------------------------------
+Ran 11 tests in 26.938s
+
+FAILED (failures=3, errors=1)

@@ -1,0 +1,12 @@
+/// B03 native surface feasibility probe for Blowser. Opens one real native window through Blood's
+/// own `ui` package (v0.0.21), fills it edge to edge with a framed grid of hit targets and logs
+/// resize, scale, pointer and hit events to stderr for tests/cases/B03.
+Package {
+    name: "blowser.platform"
+    entry: "surface_probe.main"
+    toolchain: "0.0.21"
+    caps: [.Stdio]
+    deps: [
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+    ]
+}
