@@ -306,22 +306,66 @@ jobs:
           "${clean_env[@]}" curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 180 --max-filesize 67108864 --output "$root/$wgpu_asset" "https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/$wgpu_asset"
           printf '%s  %s\n' 95a4d90c071005a98d03eab348beaa6b07e16eb00d1dcdb9f8348f75eb97ec5a "$root/$wgpu_asset" | sha256sum -c -
           python3 "$root/out/extract.py" zip "$root/$wgpu_asset" "$root/wgpu"
-          for f in include/webgpu/webgpu.h include/webgpu/wgpu.h lib/libwgpu_native.so; do test -f "$root/wgpu/$f"; sha256sum "$root/wgpu/$f"; done
-          "${clean_env[@]}" python3 - "$root/wgpu/lib/libwgpu_native.so" <<'PY'
+          # The pinned v25 Linux UI manifest and top-level README require wgpu-native
+          # in standard /usr/local/include and /usr/local/lib on this disposable runner.
+          # The compiler external-header guard recognizes these canonical system paths.
+          # Do not alter the guard or move dependency headers into package sources.
+          sudo /usr/bin/python3 -I - "$root/wgpu" <<'PY'
+          import hashlib, os, pathlib, stat, sys
+          source=pathlib.Path(sys.argv[1])
+          paths=('include/webgpu/webgpu.h','include/webgpu/wgpu.h','lib/libwgpu_native.so')
+          base=pathlib.Path('/usr/local')
+          def trusted_dir(p):
+              st=p.lstat()
+              assert stat.S_ISDIR(st.st_mode) and p.resolve(strict=True)==p, p
+              assert st.st_uid==0 and not st.st_mode & 0o022, p
+          for p in (pathlib.Path('/usr'),base,base/'include',base/'lib'):
+              trusted_dir(p)
+          webgpu=base/'include/webgpu'
+          if os.path.lexists(webgpu):
+              trusted_dir(webgpu)
+          for rel in paths:
+              p=source/rel; st=p.lstat()
+              assert stat.S_ISREG(st.st_mode) and p.resolve(strict=True)==p, p
+              assert not os.path.lexists(base/rel), 'HOLD: existing wgpu target '+rel
+          # Preflight all targets before any write. O_EXCL/NOFOLLOW forbid replacement.
+          if not os.path.lexists(webgpu):
+              webgpu.mkdir(mode=0o755)
+              os.chown(webgpu,0,0)
+              os.chmod(webgpu,0o755)
+          trusted_dir(webgpu)
+          for rel in paths:
+              src=source/rel; dest=base/rel
+              data=src.read_bytes()
+              fd=os.open(dest,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o444)
+              with os.fdopen(fd,'wb') as out:
+                  out.write(data)
+                  os.fchown(out.fileno(),0,0)
+                  os.fchmod(out.fileno(),0o444)
+              st=dest.lstat()
+              assert stat.S_ISREG(st.st_mode) and dest.resolve(strict=True)==dest
+              assert st.st_uid==0 and st.st_gid==0 and stat.S_IMODE(st.st_mode)==0o444
+              digest=hashlib.sha256(data).hexdigest()
+              assert hashlib.sha256(dest.read_bytes()).hexdigest()==digest
+              print('verified publisher archive file:',digest,rel,'installed:',dest)
+          PY
+          "${clean_env[@]}" python3 - /usr/local/lib/libwgpu_native.so <<'PY'
           import ctypes, pathlib, sys
-          library = ctypes.CDLL(str(pathlib.Path(sys.argv[1]).resolve(strict=True)))
-          version = library.wgpuGetVersion
+          path=pathlib.Path(sys.argv[1])
+          assert path.resolve(strict=True)==path and not path.is_symlink()
+          library=ctypes.CDLL(str(path))
+          version=library.wgpuGetVersion
           version.argtypes=[]; version.restype=ctypes.c_uint32
           actual=version()
           assert actual==0x1d000101, hex(actual)
-          print('Verified wgpu native ABI release:',hex(actual))
+          print('Verified installed wgpu native ABI release:',hex(actual))
           PY
-          # Official isolated wgpu prefix recipe from pinned pkg/ui/README.md.
+          # Preserve the documented Linux renderer define. Use the official package
+          # manifest's standard include/link/rpath arguments, not a private prefix.
           cat > "$BLOOD_CC" <<'SH'
           #!/bin/sh
           set -eu
-          prefix=$(CDPATH= cd -- "$(dirname -- "$0")/wgpu" && pwd)
-          exec /usr/bin/clang-19 -DUI_LINUX_HAS_WGPU=1 -I"$prefix/include" -L"$prefix/lib" -Wl,-rpath,"$prefix/lib" "$@"
+          exec /usr/bin/clang-19 -DUI_LINUX_HAS_WGPU=1 "$@"
           SH
           chmod 0700 "$BLOOD_CC"
           cat > "$root/out/guard.py" <<'PY'
@@ -455,6 +499,22 @@ jobs:
           test -x "$root/out/chrome-probe"
           stat -c 'binary_bytes=%s' "$root/out/chrome-probe"
           sha256sum "$root/out/chrome-probe"
+          # The owned trusted binary must resolve the same verified standard library.
+          "${clean_env[@]}" /usr/bin/ldd "$root/out/chrome-probe" | tee "$root/out/native-ldd.txt"
+          python3 - "$root/out/native-ldd.txt" "$root/wgpu" <<'PY'
+          import hashlib, pathlib, re, sys
+          rows=pathlib.Path(sys.argv[1]).read_text().splitlines()
+          assert not any('not found' in row for row in rows)
+          matches=[re.fullmatch(r'\s*libwgpu_native\.so\s*=>\s*(\S+)\s+\(0x[0-9a-fA-F]+\)\s*',row) for row in rows if 'libwgpu_native.so' in row]
+          assert len(matches)==1 and matches[0], rows
+          installed=pathlib.Path('/usr/local/lib/libwgpu_native.so')
+          assert pathlib.Path(matches[0].group(1))==installed and installed.resolve(strict=True)==installed
+          for rel in ('include/webgpu/webgpu.h','include/webgpu/wgpu.h','lib/libwgpu_native.so'):
+              published=pathlib.Path(sys.argv[2])/rel
+              actual=pathlib.Path('/usr/local')/rel
+              assert hashlib.sha256(published.read_bytes()).digest()==hashlib.sha256(actual.read_bytes()).digest(), rel
+          print('Verified real binary loader dependency and unchanged publisher file hashes:',installed)
+          PY
           python3 "$root/out/guard.py" 90 "$root" "$root/out/native-smoke.log" "$root/out/chrome-probe" --headless-render "$root/out/smoke.png" --frames 2
           grep -E 'saved PNG: .* \(ok\)' "$root/out/native-smoke.log"
           python3 - "$root/out/smoke.png" <<'PY'
