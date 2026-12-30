@@ -1,0 +1,103 @@
+namespace blowser.chrome
+
+priv fn gap(a: Rect, b: Rect) -> bool { a.x + a.w + 8 <= b.x }
+
+priv fn compact_layout(width: u64, enabled: bool) -> bool {
+    let .Some(t) = toolbar(width, enabled) else { return false }
+    let .Some(more) = t.overflow else { return false }
+    t.tabs.h == 36 && t.tabs.y + t.tabs.h <= t.back.y &&
+        t.back.w == 32 && t.menu.w == 32 && t.address.h == 34 &&
+        t.address.w >= 336 && t.menu.x + t.menu.w + 12 == width &&
+        gap(t.back, t.address) && gap(t.address, more) && gap(more, t.menu) &&
+        t.forward.is_none() && t.reload.is_none() && t.bookmark.is_none() &&
+        t.downloads.is_none() && t.agent.is_none()
+}
+
+priv fn wide_layout(width: u64, enabled: bool) -> bool {
+    let .Some(t) = toolbar(width, enabled) else { return false }
+    let .Some(f) = t.forward else { return false }
+    let .Some(r) = t.reload else { return false }
+    let .Some(b) = t.bookmark else { return false }
+    let .Some(d) = t.downloads else { return false }
+    let right_ok = if enabled {
+        let .Some(a) = t.agent else { return false }
+        gap(t.address, a) && gap(a, b)
+    } else { t.agent.is_none() && gap(t.address, b) }
+    t.tabs.y + t.tabs.h <= t.back.y && t.address.h == 34 &&
+        gap(t.back, f) && gap(f, r) && gap(r, t.address) && right_ok &&
+        gap(b, d) && gap(d, t.menu) && t.menu.x + t.menu.w + 12 == width &&
+        t.overflow.is_none()
+}
+
+test "480 and 839 compact controls remain separated with overflow" {
+    assert compact_layout(480, false)
+    assert compact_layout(480, true)
+    assert compact_layout(839, false)
+    assert compact_layout(839, true)
+}
+
+test "840 and 1200 wide controls remain separated and optional agent is bounded" {
+    assert wide_layout(840, false)
+    assert wide_layout(840, true)
+    assert wide_layout(1200, false)
+    assert wide_layout(1200, true)
+    assert toolbar(479, false).is_none()
+    assert toolbar(16385, true).is_none()
+}
+
+test "Escape restores committed address and prior focus" {
+    let key = TabKey { id: 1, generation: 2 }
+    let .Ok(s) = create(key, 7, "fixture:one", .Page) else { assert false; return }
+    assert begin_edit(mut s) == .Accepted
+    assert begin_edit(mut s) == .Refused(Refusal.AlreadyEditing)
+    assert replace_draft(mut s, "fixture:changed") == .Accepted
+    assert address(s) == "fixture:changed"
+    assert focus(s) == .Address
+    assert escape(mut s) == .Accepted
+    assert address(s) == "fixture:one"
+    assert focus(s) == .Page
+    assert intent(s).is_none()
+    assert escape(mut s) == .Refused(Refusal.NotEditing)
+}
+
+test "Committed tab and document generation changes clear draft; stale snapshots refused" {
+    let first = TabKey { id: 1, generation: 2 }
+    let second = TabKey { id: 2, generation: 4 }
+    let .Ok(s) = create(first, 7, "fixture:first", .Page) else { assert false; return }
+    assert begin_edit(mut s) == .Accepted
+    assert replace_draft(mut s, "fixture:uncommitted") == .Accepted
+    assert apply_snapshot(mut s, 7, second, "fixture:stale") == .Refused(Refusal.StaleRevision)
+    assert selection(s) == first
+    assert address(s) == "fixture:uncommitted"
+    assert apply_snapshot(mut s, 8, second, "fixture:second") == .Accepted
+    assert selection(s) == second
+    assert address(s) == "fixture:second"
+    assert focus(s) == .Tabs
+    assert intent(s).is_none()
+    assert begin_edit(mut s) == .Accepted
+    assert replace_draft(mut s, "fixture:draft") == .Accepted
+    assert apply_snapshot(mut s, 9, TabKey { id: 2, generation: 3 }, "fixture:stale-doc") == .Refused(Refusal.StaleGeneration)
+    assert address(s) == "fixture:draft"
+    assert apply_snapshot(mut s, 10, TabKey { id: 2, generation: 5 }, "fixture:new-doc") == .Accepted
+    assert address(s) == "fixture:new-doc"
+    assert intent(s).is_none()
+}
+
+test "Blank navigation and oversized edits refused; intent does not commit address" {
+    let key = TabKey { id: 1, generation: 2 }
+    let .Ok(s) = create(key, 7, "fixture:committed", .Menu) else { assert false; return }
+    assert replace_draft(mut s, "fixture:ignored") == .Refused(Refusal.NotEditing)
+    assert begin_edit(mut s) == .Accepted
+    assert replace_draft(mut s, "") == .Accepted
+    assert intent(s).is_none()
+    assert replace_draft(mut s, std.text.repeat("x", 8193)) == .Refused(Refusal.DraftTooLong)
+    assert address(s) == ""
+    assert replace_draft(mut s, "fixture:requested") == .Accepted
+    let .Some(request) = intent(s) else { assert false; return }
+    assert request.key == key
+    assert request.revision == 7
+    assert request.draft == "fixture:requested"
+    assert escape(mut s) == .Accepted
+    assert address(s) == "fixture:committed"
+    assert focus(s) == .Menu
+}
