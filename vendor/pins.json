@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "engine": {
+    "repo": "https://github.com/context-dot-dev/blood-browser",
+    "commit": "bca333e2837fb2f19c4e7bbf6fe7551f57bafe73",
+    "license": "MIT",
+    "licenseBlob": "e591d904481847a0a54f238ecc6e1730b875d382",
+    "noticeBlob": "8b387eb488710fce21523563bcfdc00070a500da",
+    "archiveSha256": null,
+    "validation": "unbuilt"
+  },
+  "compiler": {
+    "repo": "https://github.com/anomalyco/blood",
+    "tag": "v0.0.21",
+    "commit": "37743b769c9addf5c6ed0357caede6d6e8979992",
+    "license": "MIT",
+    "licenseBlob": "66aed1269d38e8aa2c090fbe20c52775e0fa9b32",
+    "installerSha256": "56f2d69efbca86a911f67daf073b426152a68a7cae29757f5aa83f20b8008a10",
+    "releaseArchiveSha256": {
+      "linux-x86_64": "d04da5052614a835d88a8b8f8e6a49d1a0351bdb8d20b0428f71d397247ab53c",
+      "linux-arm64": "6b64e1616218c160e4d42788cf559bff881f454b457e60e7df96f60ffa298870",
+      "macos-arm64": "6e9ab48ee402bbec2d22ac5fcf414ab01d2fe5faec5a52c6204df1d299245f5a",
+      "windows-x86_64": "14a9f40f751ad9c623b910f37febeb1b6077b25432b237b0650890751e27f664"
+    },
+    "validation": "linux-x86_64 archive verified, version and typecheck and VM test passed; native link blocked"
+  }
+}
