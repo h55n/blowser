@@ -1,0 +1,142 @@
+name: B02 native DOM development feasibility
+on:
+  push:
+    branches: [work/B02-jsdom-ci-proof]
+    paths: [.github/workflows/b02-jsdom-proof.yml]
+permissions:
+  contents: read
+concurrency:
+  group: b02-native-dom-proof
+  cancel-in-progress: false
+jobs:
+  proof:
+    if: github.repository == 'h55n/blowser' && github.ref == 'refs/heads/work/B02-jsdom-ci-proof'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - name: Verify pins, build and evaluate offline DOM
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=$(mktemp -d "$RUNNER_TEMP/b02-jsdom.XXXXXXXX")
+          mkdir "$root"/{home,pkg-cache,release,source,out}
+          export HOME="$root/home" BLOOD_PKG_CACHE="$root/pkg-cache" TZ=UTC
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 BLOOD_CC=/usr/bin/clang-20 BLOOD_JOBS=1 BLOOD_THREADS=1
+          test -x "$BLOOD_CC"
+          clang_dir=$(dirname "$(readlink -f "$BLOOD_CC")")
+          export PATH="$clang_dir:$PATH"
+          clean_env=(env -i "PATH=$PATH" "HOME=$HOME" "BLOOD_PKG_CACHE=$BLOOD_PKG_CACHE" "TZ=$TZ" "GIT_TERMINAL_PROMPT=0" "GIT_CONFIG_NOSYSTEM=1" "BLOOD_CC=$BLOOD_CC" "BLOOD_JOBS=$BLOOD_JOBS" "BLOOD_THREADS=$BLOOD_THREADS")
+          test "$(uname -m)" = x86_64
+          cat /etc/os-release
+          df -h "$root"
+          head -3 /proc/meminfo
+          "$BLOOD_CC" --version | tee "$root/out/clang.txt"
+          grep -Eq 'clang version 20\.1\.8([^0-9]|$)' "$root/out/clang.txt"
+          asset=blood-0.0.21-linux-x86_64.tar.gz
+          "${clean_env[@]}" curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 300 --max-filesize 131614177 --output "$root/$asset" "https://github.com/anomalyco/blood/releases/download/v0.0.21/$asset"
+          test "$(stat -c '%s' "$root/$asset")" = 131614177
+          printf '%s  %s\n' d04da5052614a835d88a8b8f8e6a49d1a0351bdb8d20b0428f71d397247ab53c "$root/$asset" | sha256sum -c -
+          cat > "$root/out/extract.py" <<'PY'
+          import pathlib, sys, tarfile
+          archive, destination = sys.argv[1:]
+          names = set()
+          with tarfile.open(archive, 'r:*') as tar:
+              members = tar.getmembers()
+              for member in members:
+                  path = pathlib.PurePosixPath(member.name)
+                  if (not member.name or path.is_absolute() or '..' in path.parts or str(path) in names or not (member.isfile() or member.isdir())):
+                      raise ValueError(f'Unexpected archive entry: {member.name!r}')
+                  names.add(str(path))
+              tar.extractall(destination, members=members, filter='data')
+          print('Validated and extracted entries:', len(names))
+          PY
+          python3 "$root/out/extract.py" "$root/$asset" "$root/release"
+          blood="$root/release/blood"
+          test -x "$blood"
+          "${clean_env[@]}" "$blood" --version | tee "$root/out/blood-version.txt"
+          grep -Eq '(^|[^0-9])0\.0\.21([^0-9]|$)' "$root/out/blood-version.txt"
+          pin=bca333e2837fb2f19c4e7bbf6fe7551f57bafe73
+          tree=c8bb0a4a06d4b88277ad060484aa56104b203ae6
+          "${clean_env[@]}" git init --bare "$root/engine.git"
+          "${clean_env[@]}" timeout 300 git --git-dir="$root/engine.git" fetch --no-tags --depth=1 https://github.com/context-dot-dev/blood-browser.git "$pin"
+          test "$(git --git-dir="$root/engine.git" rev-parse FETCH_HEAD)" = "$pin"
+          test "$(git --git-dir="$root/engine.git" rev-parse "$pin^{tree}")" = "$tree"
+          git --git-dir="$root/engine.git" fsck --strict
+          git --git-dir="$root/engine.git" ls-tree -r "$pin" > "$root/out/tree.txt"
+          test "$(wc -l < "$root/out/tree.txt")" = 3022
+          awk '$1 != "100644" && $1 != "100755" { bad=1 } $2 != "blob" {bad=1} END {exit bad}' "$root/out/tree.txt"
+          git --git-dir="$root/engine.git" archive --format=tar "$pin" > "$root/engine.tar"
+          printf '%s  %s\n' 8b5c80f83666204bb80fc5738569891ad298f4b0e1ee01f0c331492f1e3531a6 "$root/engine.tar" | sha256sum -c -
+          python3 "$root/out/extract.py" "$root/engine.tar" "$root/source"
+          cd "$root/source"
+          lock_sha=24ddf626f25bc8444e7ff890880573911f246c56dbaa4d0a6abc3341ef6ff960
+          check_lock() { printf '%s  %s\n' "$lock_sha" package.lock | sha256sum -c -; }
+          check_lock
+          "${clean_env[@]}" timeout 300 "$blood" pkg fetch
+          check_lock
+          "${clean_env[@]}" timeout 120 "$blood" pkg fetch --frozen --offline 2>&1 | tee "$root/out/frozen.log"
+          grep -F '11 verified dependencies' "$root/out/frozen.log"
+          check_lock
+          cat > "$root/out/guard.py" <<'PY'
+          import json, os, pathlib, resource, shutil, signal, subprocess, sys, time
+          limit = int(sys.argv[1]); root = pathlib.Path(sys.argv[2]); log = pathlib.Path(sys.argv[3]); cmd = sys.argv[4:]
+          def memory_kib():
+              for line in pathlib.Path('/proc/meminfo').read_text().splitlines():
+                  if line.startswith('MemAvailable:'): return int(line.split()[1])
+              raise RuntimeError('MemAvailable unknown')
+          env = {k: os.environ[k] for k in ('PATH', 'HOME', 'BLOOD_PKG_CACHE', 'BLOOD_CC', 'TZ', 'GIT_TERMINAL_PROMPT', 'GIT_CONFIG_NOSYSTEM', 'BLOOD_JOBS', 'BLOOD_THREADS')}
+          if memory_kib() <= 5*1024**2 or shutil.disk_usage(root).free < 4*1024**3:
+              raise SystemExit('preflight resource guard')
+          start = time.monotonic(); minimum = memory_kib(); reason = None
+          with log.open('x') as output:
+              proc = subprocess.Popen(cmd, cwd=root/'source', env=env, stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
+              while proc.poll() is None:
+                  now = memory_kib(); minimum = min(minimum, now)
+                  if now < 2*1024**2: reason = 'memory guard'
+                  elif shutil.disk_usage(root).free < 2*1024**3: reason = 'disk guard'
+                  elif time.monotonic()-start > limit: reason = 'timeout'
+                  if reason:
+                      try: os.killpg(proc.pid, signal.SIGTERM)
+                      except ProcessLookupError: pass
+                      try: proc.wait(timeout=8)
+                      except subprocess.TimeoutExpired:
+                          try: os.killpg(proc.pid, signal.SIGKILL)
+                          except ProcessLookupError: pass
+                          proc.wait()
+                      break
+                  time.sleep(.25)
+          receipt = dict(exit=proc.wait(), elapsed_seconds=round(time.monotonic()-start,3), min_system_available_kib=minimum, max_child_rss_kib=resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss, stop_reason=reason)
+          print(json.dumps(receipt), flush=True)
+          log.with_suffix('.json').write_text(json.dumps(receipt,indent=2)+'\n')
+          print(log.read_text(errors='replace'), flush=True)
+          raise SystemExit(0 if receipt['exit']==0 and reason is None else 1)
+          PY
+          python3 "$root/out/guard.py" 900 "$root" "$root/out/check.log" "$blood" check jsdom.main
+          check_lock
+          python3 "$root/out/guard.py" 1200 "$root" "$root/out/build.log" "$blood" build jsdom.main --dev --frozen -o "$root/out/jsdom-dev"
+          check_lock
+          test -x "$root/out/jsdom-dev"
+          file "$root/out/jsdom-dev"
+          cat > "$root/out/setup.js" <<'JS'
+          const proofRoot = document.getElementById('root');
+          const proofNode = document.createElement('p');
+          proofNode.id = 'proof';
+          proofNode.textContent = 'initial';
+          proofRoot.appendChild(proofNode);
+          JS
+          cat > "$root/out/work.js" <<'JS'
+          const currentNode = document.getElementById('proof');
+          currentNode.textContent = 'changed';
+          JSON.stringify([document.querySelectorAll('#proof').length, currentNode.textContent, currentNode.parentNode.id]);
+          JS
+          "${clean_env[@]}" timeout 30 "$root/out/jsdom-dev" 1 "$root/out/setup.js" "$root/out/work.js" > "$root/out/result.tsv"
+          python3 - "$root/out/result.tsv" <<'PY'
+          import json, pathlib, sys
+          lines = pathlib.Path(sys.argv[1]).read_text().splitlines()
+          assert len(lines) == 1, lines
+          ns, gc, encoded = lines[0].split('\t')
+          assert int(ns) > 0 and int(gc) >= 0, lines
+          result = json.loads(json.loads(encoded))
+          assert result == [1, 'changed', 'root'], (result, lines)
+          print(json.dumps({'ns': int(ns), 'gc_ns': int(gc), 'result': result, 'scope': 'pinned offline development-mode DOM feasibility, not release/product acceptance'}))
+          PY
