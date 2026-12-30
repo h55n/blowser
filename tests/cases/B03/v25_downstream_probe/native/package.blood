@@ -1,0 +1,9 @@
+Package {
+    name: "native_chrome_probe"
+    entry: "blowser.native_chrome.main"
+    caps: [.Stdio]
+    deps: [
+        Dep { name: "chrome_state" },
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
+    ]
+}
