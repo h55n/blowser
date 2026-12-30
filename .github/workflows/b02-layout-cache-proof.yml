@@ -1,0 +1,225 @@
+name: B02 native layout cold cache comparison
+on:
+  push:
+    branches: [work/B02-layout-cache-proof]
+    paths: [.github/workflows/b02-layout-cache-proof.yml]
+permissions:
+  contents: read
+concurrency:
+  group: b02-native-layout-cache-proof
+  cancel-in-progress: false
+jobs:
+  proof:
+    if: github.repository == 'h55n/blowser' && github.ref == 'refs/heads/work/B02-layout-cache-proof'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - name: Verify pins and compare two cold native layout builds
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=$(mktemp -d "$RUNNER_TEMP/b02-layout.XXXXXXXX")
+          mkdir "$root"/{home,pkg-cache,release,source,out}
+          export HOME="$root/home" BLOOD_PKG_CACHE="$root/pkg-cache" TZ=UTC
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 BLOOD_CC=/usr/bin/clang-20 BLOOD_JOBS=1 BLOOD_THREADS=1
+          test -x "$BLOOD_CC"
+          clang_dir=$(dirname "$(readlink -f "$BLOOD_CC")")
+          export PATH="$clang_dir:$PATH"
+          clean_env=(env -i "PATH=$PATH" "HOME=$HOME" "BLOOD_PKG_CACHE=$BLOOD_PKG_CACHE" "TZ=$TZ" "GIT_TERMINAL_PROMPT=0" "GIT_CONFIG_NOSYSTEM=1" "BLOOD_CC=$BLOOD_CC" "BLOOD_JOBS=$BLOOD_JOBS" "BLOOD_THREADS=$BLOOD_THREADS")
+          test "$(uname -m)" = x86_64
+          cat /etc/os-release
+          df -h "$root"
+          head -3 /proc/meminfo
+          "$BLOOD_CC" --version | tee "$root/out/clang.txt"
+          grep -Eq 'clang version 20\.1\.8([^0-9]|$)' "$root/out/clang.txt"
+          asset=blood-0.0.21-linux-x86_64.tar.gz
+          "${clean_env[@]}" curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 300 --max-filesize 131614177 --output "$root/$asset" "https://github.com/anomalyco/blood/releases/download/v0.0.21/$asset"
+          test "$(stat -c '%s' "$root/$asset")" = 131614177
+          printf '%s  %s\n' d04da5052614a835d88a8b8f8e6a49d1a0351bdb8d20b0428f71d397247ab53c "$root/$asset" | sha256sum -c -
+          cat > "$root/out/extract.py" <<'PY'
+          import pathlib, sys, tarfile
+          archive, destination = sys.argv[1:]
+          names = set()
+          with tarfile.open(archive, 'r:*') as tar:
+              members = tar.getmembers()
+              for member in members:
+                  path = pathlib.PurePosixPath(member.name)
+                  if (not member.name or path.is_absolute() or '..' in path.parts or str(path) in names or not (member.isfile() or member.isdir())):
+                      raise ValueError(f'Unexpected archive entry: {member.name!r}')
+                  names.add(str(path))
+              tar.extractall(destination, members=members, filter='data')
+          print('Validated and extracted entries:', len(names))
+          PY
+          python3 "$root/out/extract.py" "$root/$asset" "$root/release"
+          blood="$root/release/blood"
+          test -x "$blood"
+          "${clean_env[@]}" "$blood" --version | tee "$root/out/blood-version.txt"
+          grep -Eq '(^|[^0-9])0\.0\.21([^0-9]|$)' "$root/out/blood-version.txt"
+          pin=bca333e2837fb2f19c4e7bbf6fe7551f57bafe73
+          tree=c8bb0a4a06d4b88277ad060484aa56104b203ae6
+          "${clean_env[@]}" git init --bare "$root/engine.git"
+          "${clean_env[@]}" timeout 300 git --git-dir="$root/engine.git" fetch --no-tags --depth=1 https://github.com/context-dot-dev/blood-browser.git "$pin"
+          test "$(git --git-dir="$root/engine.git" rev-parse FETCH_HEAD)" = "$pin"
+          test "$(git --git-dir="$root/engine.git" rev-parse "$pin^{tree}")" = "$tree"
+          git --git-dir="$root/engine.git" fsck --strict
+          git --git-dir="$root/engine.git" ls-tree -r "$pin" > "$root/out/tree.txt"
+          test "$(wc -l < "$root/out/tree.txt")" = 3022
+          awk '$1 != "100644" && $1 != "100755" { bad=1 } $2 != "blob" {bad=1} END {exit bad}' "$root/out/tree.txt"
+          git --git-dir="$root/engine.git" archive --format=tar "$pin" > "$root/engine.tar"
+          printf '%s  %s\n' 8b5c80f83666204bb80fc5738569891ad298f4b0e1ee01f0c331492f1e3531a6 "$root/engine.tar" | sha256sum -c -
+          python3 "$root/out/extract.py" "$root/engine.tar" "$root/source"
+          cd "$root/source"
+          lock_sha=24ddf626f25bc8444e7ff890880573911f246c56dbaa4d0a6abc3341ef6ff960
+          check_lock() { printf '%s  %s\n' "$lock_sha" package.lock | sha256sum -c -; }
+          check_lock
+          "${clean_env[@]}" timeout 300 "$blood" pkg fetch
+          check_lock
+          "${clean_env[@]}" timeout 120 "$blood" pkg fetch --frozen --offline 2>&1 | tee "$root/out/frozen.log"
+          grep -F '11 verified dependencies' "$root/out/frozen.log"
+          check_lock
+          cat > "$root/out/guard.py" <<'PY'
+          import json, os, pathlib, resource, shutil, signal, subprocess, sys, time
+          limit = int(sys.argv[1]); root = pathlib.Path(sys.argv[2]); log = pathlib.Path(sys.argv[3]); cmd = sys.argv[4:]
+          def memory_kib():
+              for line in pathlib.Path('/proc/meminfo').read_text().splitlines():
+                  if line.startswith('MemAvailable:'): return int(line.split()[1])
+              raise RuntimeError('MemAvailable unknown')
+          env = {k: os.environ[k] for k in ('PATH', 'HOME', 'BLOOD_PKG_CACHE', 'BLOOD_CC', 'TZ', 'GIT_TERMINAL_PROMPT', 'GIT_CONFIG_NOSYSTEM', 'BLOOD_JOBS', 'BLOOD_THREADS', 'BLOOD_QUERY_V2_COLD', 'BLOOD_OBJ_CACHE')}
+          if memory_kib() <= 5*1024**2 or shutil.disk_usage(root).free < 4*1024**3:
+              raise SystemExit('preflight resource guard')
+          start = time.monotonic(); minimum = memory_kib(); reason = None
+          with log.open('x') as output:
+              proc = subprocess.Popen(cmd, cwd=root/'source', env=env, stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
+              while proc.poll() is None:
+                  now = memory_kib(); minimum = min(minimum, now)
+                  if now < 2*1024**2: reason = 'memory guard'
+                  elif shutil.disk_usage(root).free < 2*1024**3: reason = 'disk guard'
+                  elif time.monotonic()-start > limit: reason = 'timeout'
+                  if reason:
+                      try: os.killpg(proc.pid, signal.SIGTERM)
+                      except ProcessLookupError: pass
+                      try: proc.wait(timeout=8)
+                      except subprocess.TimeoutExpired:
+                          try: os.killpg(proc.pid, signal.SIGKILL)
+                          except ProcessLookupError: pass
+                          proc.wait()
+                      break
+                  time.sleep(.25)
+          receipt = dict(exit=proc.wait(), elapsed_seconds=round(time.monotonic()-start,3), min_system_available_kib=minimum, max_child_rss_kib=resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss, stop_reason=reason, fs_input_operations=resource.getrusage(resource.RUSAGE_CHILDREN).ru_inblock, fs_output_operations=resource.getrusage(resource.RUSAGE_CHILDREN).ru_oublock)
+          print(json.dumps(receipt), flush=True)
+          log.with_suffix('.json').write_text(json.dumps(receipt,indent=2)+'\n')
+          print(log.read_text(errors='replace'), flush=True)
+          raise SystemExit(0 if receipt['exit']==0 and reason is None else 1)
+          PY
+          # Each compile gets separate, identically verified source and fresh object/query state.
+          # Common compiler/dependency bytes are audited separately, not attributed to either mode.
+          cat > "$root/out/audit.py" <<'PY'
+          import hashlib, json, os, pathlib, stat, sys
+          purpose, base = sys.argv[1:]
+          base = pathlib.Path(base)
+          assert base.is_dir()
+          rows = {}
+          seen = set()
+          allocated = apparent = files = 0
+          for folder, dirs, names in os.walk(base, followlinks=False):
+              for name in sorted(dirs + names):
+                  p = pathlib.Path(folder) / name
+                  st = p.lstat()
+                  relative = p.relative_to(base).as_posix()
+                  if purpose == 'source' and (relative == '.blood' or relative.startswith('.blood/')):
+                      continue
+                  entry = (st.st_dev, st.st_ino)
+                  if entry not in seen:
+                      seen.add(entry)
+                      allocated += st.st_blocks * 512
+                      apparent += st.st_size
+                  if stat.S_ISREG(st.st_mode):
+                      files += 1
+                      if purpose != 'disk':
+                          rows[relative] = ['file', stat.S_IMODE(st.st_mode), st.st_size, hashlib.file_digest(p.open('rb'), 'sha256').hexdigest()]
+                  elif stat.S_ISLNK(st.st_mode):
+                      if purpose != 'disk': rows[relative] = ['symlink', os.readlink(p)]
+                  elif stat.S_ISDIR(st.st_mode):
+                      if purpose != 'disk': rows[relative] = ['dir', stat.S_IMODE(st.st_mode)]
+                  else:
+                      raise ValueError(f'unexpected filesystem entry {relative}')
+          # Include root directory allocation exactly once.
+          st = base.lstat()
+          allocated += st.st_blocks * 512; apparent += st.st_size
+          if purpose == 'disk':
+              print(json.dumps(dict(allocated_bytes=allocated, apparent_bytes=apparent, distinct_inodes=len(seen)+1, regular_file_paths=files), sort_keys=True))
+          else:
+              print(json.dumps(rows, sort_keys=True))
+          PY
+          python3 "$root/out/audit.py" manifest "$root/pkg-cache" > "$root/out/cache-before.json"
+          python3 "$root/out/audit.py" manifest "$root/release" > "$root/out/release-before.json"
+          python3 "$root/out/audit.py" disk "$root/pkg-cache"
+          python3 "$root/out/audit.py" disk "$root/release"
+          cat > "$root/out/fixtures.py" <<'PY'
+          import json, os, pathlib, subprocess, sys
+          exe, output = map(pathlib.Path, sys.argv[1:])
+          output.mkdir(mode=0o700)
+          fixture = '<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0}.box{width:%dpx;height:60px;margin-left:20px;margin-top:12px;background:#c24}</style></head><body><div class="box"></div><div class="box"></div></body></html>\n'
+          for name, width in [('synthetic-a.html', 120), ('synthetic-identical.html', 120), ('synthetic-b.html', 160)]:
+              (output / name).write_text(fixture % width, encoding='utf-8')
+          expected = 'html 0.0 0.0 {viewport}.0 144.0 head 0 0 0 0 meta 0 0 0 0 style 0 0 0 0 body 0.0 12.0 {viewport}.0 132.0 div 20.0 12.0 {width}.0 60.0 div 20.0 84.0 {width}.0 60.0'
+          env = {k: os.environ[k] for k in ('PATH', 'HOME', 'TZ')}
+          a, same, b = 'synthetic-a.html', 'synthetic-identical.html', 'synthetic-b.html'
+          cases = [
+              ('geometry', [a], {}, 0, expected.format(viewport=800,width=120), ''),
+              ('repeat', [same], {}, 0, expected.format(viewport=800,width=120), ''),
+              ('changed_width', [b], {}, 0, expected.format(viewport=800,width=160), ''),
+              ('wide_viewport', [a], {'LAYOUT_WIDTH':'1280'}, 0, expected.format(viewport=1280,width=120), ''),
+              ('raster_pair', [a,same,a,b], {'LAYOUT_PAIRS':'1'}, 0, 'match\ndiffer', ''),
+              ('missing_file', ['synthetic-absent.html'], {}, 1, '', 'blood failure: { kind: NotFound, path: synthetic-absent.html }'),
+          ]
+          results = []
+          for name, args, extra, expected_exit, expected_out, expected_err in cases:
+              p = subprocess.run([str(exe),*args], cwd=output, env=env|extra, capture_output=True, text=True, timeout=30)
+              row = dict(name=name, exit=p.returncode, stdout=p.stdout.strip(), stderr=p.stderr.strip())
+              print(json.dumps(row), flush=True)
+              assert (p.returncode, p.stdout.strip(), p.stderr.strip()) == (expected_exit, expected_out, expected_err), row
+              results.append(row)
+          (output/'results.json').write_text(json.dumps(results,indent=2)+'\n')
+          PY
+          for mode in normal disposable; do
+            mode_root="$root/$mode"
+            mkdir "$mode_root" "$mode_root/source" "$mode_root/out" "$mode_root/objects"
+            python3 "$root/out/extract.py" "$root/engine.tar" "$mode_root/source"
+            cd "$mode_root/source"
+            check_lock
+            python3 "$root/out/audit.py" source "$mode_root/source" > "$mode_root/out/source-before.json"
+            python3 "$root/out/audit.py" disk "$mode_root/source" | tee "$mode_root/out/source-disk-before.json"
+            export BLOOD_QUERY_V2_COLD=0 BLOOD_OBJ_CACHE="$mode_root/objects"
+            if test "$mode" = disposable; then export BLOOD_QUERY_V2_COLD=1; fi
+            printf '%s mode, query publication switch=%s\n' "$mode" "$BLOOD_QUERY_V2_COLD"
+            # Same release profile, explicit fresh DB, workers and verified lock for each mode.
+            python3 "$root/out/guard.py" 240 "$mode_root" "$mode_root/out/build.log" "$blood" --db "$mode_root/db" build layout.probe.main --release --frozen --self-profile --self-profile-trace "$mode_root/out/trace.json" -o "$mode_root/program"
+            check_lock
+            test -x "$mode_root/program"
+            test -s "$mode_root/out/trace.json"
+            file "$mode_root/program"
+            printf 'native program bytes=%s\n' "$(stat -c '%s' "$mode_root/program")"
+            sha256sum "$mode_root/program"
+            python3 "$root/out/fixtures.py" "$mode_root/program" "$mode_root/out/fixtures"
+            python3 "$root/out/audit.py" source "$mode_root/source" > "$mode_root/out/source-after.json"
+            cmp "$mode_root/out/source-before.json" "$mode_root/out/source-after.json"
+            python3 "$root/out/audit.py" manifest "$root/pkg-cache" > "$mode_root/out/cache-after.json"
+            cmp "$root/out/cache-before.json" "$mode_root/out/cache-after.json"
+            python3 "$root/out/audit.py" manifest "$root/release" > "$mode_root/out/release-after.json"
+            cmp "$root/out/release-before.json" "$mode_root/out/release-after.json"
+            python3 "$root/out/audit.py" disk "$mode_root/source" | tee "$mode_root/out/source-disk-after.json"
+            python3 "$root/out/audit.py" disk "$mode_root/objects" | tee "$mode_root/out/objects-disk.json"
+            if test -d "$mode_root/db"; then
+              python3 "$root/out/audit.py" disk "$mode_root/db" | tee "$mode_root/out/db-disk.json"
+            elif test -f "$mode_root/db"; then
+              stat -c '{"db_file_apparent_bytes":%s,"db_file_allocated_blocks":%b,"block_size":%B}' "$mode_root/db" | tee "$mode_root/out/db-stat.json"
+            else
+              test ! -e "$mode_root/db"
+              printf 'DB path absent after build\n'
+            fi
+            # Unique inode accounting across the mode tree; includes source and evidence.
+            python3 "$root/out/audit.py" disk "$mode_root"
+          done
+          cmp "$root/normal/out/fixtures/results.json" "$root/disposable/out/fixtures/results.json"
+          printf 'Both cold builds and six native layout fixtures passed. No warm or runtime RAM claim.\n'
