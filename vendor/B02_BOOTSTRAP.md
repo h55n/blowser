@@ -12,3 +12,7 @@ Official references:
 - https://github.com/context-dot-dev/blood-browser/tree/bca333e2837fb2f19c4e7bbf6fe7551f57bafe73
 
 Blood is pre-alpha. The upstream TLS and cryptography components are unaudited; do not use them for production user traffic. No binaries are bundled in this candidate.
+
+## Offline pin metadata check
+
+Run `python3 -I vendor/validate_pins.py` and `python3 -I tests/cases/B02/test_validate_pins.py -v`. The validator checks only schema 1 metadata. A valid record always reports B02 held; it does not authenticate hashes, read archives, verify extraction or prove builds. Unknown evidence labels require reviewed schema/tool changes. The existing native downstream failure remains recorded; no dependency version or trusted source changed.
