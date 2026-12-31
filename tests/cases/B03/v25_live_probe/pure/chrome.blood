@@ -1,0 +1,113 @@
+namespace blowser.chrome
+
+@derive(Copy, Eq)
+pub struct Rect { pub x: u64, pub y: u64, pub w: u64, pub h: u64 }
+
+@derive(Copy)
+pub struct Toolbar {
+    pub tabs: Rect, pub back: Rect, pub address: Rect, pub menu: Rect,
+    pub forward: Option<Rect>, pub reload: Option<Rect>, pub bookmark: Option<Rect>,
+    pub downloads: Option<Rect>, pub agent: Option<Rect>, pub overflow: Option<Rect>
+}
+
+priv fn tool(x: u64) -> Rect { Rect { x, y: 40, w: 32, h: 32 } }
+
+pub fn toolbar(width: u64, agent_enabled: bool) -> Option<Toolbar> {
+    if width < 480 || width > 16384 { return .None }
+    let compact = width < 840
+    let menu_x = width - 44
+    let address_x: u64 = if compact { 52 } else { 132 }
+    let right_x = if compact { menu_x - 40 } else if agent_enabled { menu_x - 120 } else { menu_x - 80 }
+    .Some(Toolbar {
+        tabs: Rect { x: 12, y: 0, w: width - 24, h: 36 },
+        back: tool(12), address: Rect { x: address_x, y: 39, w: right_x - 8 - address_x, h: 34 },
+        menu: tool(menu_x),
+        forward: if compact { .None } else { .Some(tool(52)) },
+        reload: if compact { .None } else { .Some(tool(92)) },
+        bookmark: if compact { .None } else { .Some(tool(menu_x - 80)) },
+        downloads: if compact { .None } else { .Some(tool(menu_x - 40)) },
+        agent: if !compact && agent_enabled { .Some(tool(menu_x - 120)) } else { .None },
+        overflow: if compact { .Some(tool(menu_x - 40)) } else { .None }
+    })
+}
+
+@derive(Copy, Eq)
+pub struct TabKey { pub id: u64, pub generation: u64 }
+@derive(Copy, Eq)
+pub enum Focus { Tabs, Address, Page, Menu }
+priv enum EditMode { Idle, Editing { draft: str, prior: Focus } }
+pub struct ChromeState {
+    priv key: TabKey, priv revision: u64, priv canonical: str,
+    priv focus: Focus, priv mode: EditMode
+}
+pub struct NavigateIntent { pub key: TabKey, pub revision: u64, pub draft: str }
+
+// View-local byte budget; the broker still enforces its complete serialized envelope limit.
+pub const UI_TEXT_MAX_BYTES: u64 = 8192
+@derive(Copy, Eq)
+pub enum Refusal { CanonicalTooLong, StaleRevision, StaleGeneration, AlreadyEditing, NotEditing, DraftTooLong }
+@derive(Copy, Eq)
+pub enum Change { Accepted, Refused { reason: Refusal } }
+
+pub fn create(key: TabKey, revision: u64, canonical: str, focus: Focus) -> Result<ChromeState, Refusal> {
+    if canonical.len() > UI_TEXT_MAX_BYTES { return .Err(Refusal.CanonicalTooLong) }
+    .Ok(ChromeState { key, revision, canonical: canonical.clone(), focus, mode: .Idle })
+}
+pub fn selection(s: ChromeState) -> TabKey { s.key }
+pub fn focus(s: ChromeState) -> Focus { s.focus }
+pub fn address(s: ChromeState) -> str {
+    match s.mode { .Idle => s.canonical.clone(), .Editing { draft, .. } => draft.clone() }
+}
+pub fn apply_snapshot(mut s: ChromeState, revision: u64, key: TabKey, canonical: str) -> Change {
+    if canonical.len() > UI_TEXT_MAX_BYTES { return .Refused(Refusal.CanonicalTooLong) }
+    if revision <= s.revision { return .Refused(Refusal.StaleRevision) }
+    if key.id == s.key.id && key.generation < s.key.generation { return .Refused(Refusal.StaleGeneration) }
+    if key != s.key {
+        if s.mode is .Editing { prior, .. } { s.focus = prior }
+        s.mode = .Idle
+        if key.id != s.key.id { s.focus = .Tabs }
+    }
+    s.key = key
+    s.revision = revision
+    s.canonical = canonical.clone()
+    .Accepted
+}
+pub fn begin_edit(mut s: ChromeState) -> Change {
+    if s.canonical.len() > UI_TEXT_MAX_BYTES { return .Refused(Refusal.CanonicalTooLong) }
+    if !(s.mode is .Idle) { return .Refused(Refusal.AlreadyEditing) }
+    let prior = s.focus
+    s.mode = .Editing { draft: s.canonical.clone(), prior }
+    s.focus = .Address
+    .Accepted
+}
+pub fn replace_draft(mut s: ChromeState, draft: str) -> Change {
+    if draft.len() > UI_TEXT_MAX_BYTES { return .Refused(Refusal.DraftTooLong) }
+    if s.mode is .Editing { prior, .. } {
+        s.mode = .Editing { draft: draft.clone(), prior }
+        return .Accepted
+    }
+    .Refused(Refusal.NotEditing)
+}
+pub fn escape(mut s: ChromeState) -> Change {
+    if s.mode is .Editing { prior, .. } {
+        s.mode = .Idle
+        s.focus = prior
+        return .Accepted
+    }
+    .Refused(Refusal.NotEditing)
+}
+
+priv fn blank(text: str) -> bool {
+    for ch in text.chars() {
+        if !std.text.is_whitespace(ch) { return false }
+    }
+    true
+}
+
+// Observation only; dispatch once on an explicit submit event, never on redraw.
+pub fn intent(s: ChromeState) -> Option<NavigateIntent> {
+    match s.mode {
+        .Idle => .None,
+        .Editing { draft, .. } => if blank(draft) { .None } else { .Some(NavigateIntent { key: s.key, revision: s.revision, draft: draft.clone() }) }
+    }
+}
