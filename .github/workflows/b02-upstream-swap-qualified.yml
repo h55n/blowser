@@ -1,0 +1,186 @@
+name: B02 upstream source feasibility with bounded swap
+on:
+  push:
+    branches: [work/B02-upstream-v0114-swap-proof]
+    paths: [.github/workflows/b02-upstream-swap-qualified.yml]
+permissions:
+  contents: read
+concurrency:
+  group: b02-upstream-v0114-swap-proof
+  cancel-in-progress: false
+jobs:
+  proof:
+    if: github.repository == 'h55n/blowser' && github.ref == 'refs/heads/work/B02-upstream-v0114-swap-proof'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Exact pinned source build on fresh disposable runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_OS" = Linux
+          test "$(uname -m)" = x86_64
+          grep -Fx 'VERSION_ID="24.04"' /etc/os-release
+          root=$(mktemp -d "$RUNNER_TEMP/b02-v0114-swap.XXXXXXXX")
+          mkdir "$root"/{home,pkg-cache,release,source,out}
+          export HOME="$root/home" BLOOD_PKG_CACHE="$root/pkg-cache" TZ=UTC
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 BLOOD_CC=/usr/bin/clang-18 BLOOD_JOBS=1 BLOOD_THREADS=1
+          export PATH=/usr/bin:/bin
+          clean=(env -i "PATH=$PATH" "HOME=$HOME" "BLOOD_PKG_CACHE=$BLOOD_PKG_CACHE" "TZ=$TZ" "GIT_TERMINAL_PROMPT=0" "GIT_CONFIG_NOSYSTEM=1" "BLOOD_CC=$BLOOD_CC" "BLOOD_JOBS=$BLOOD_JOBS" "BLOOD_THREADS=$BLOOD_THREADS")
+          trap 'rc=$?; printf "terminal status %s\n" "$rc"; find "$root/out" -maxdepth 1 -type f -print0 | sort -z | xargs -0 -r sha256sum; exit "$rc"' EXIT
+          test -x "$BLOOD_CC" && test -x /usr/bin/ld.lld-18
+          "$BLOOD_CC" --version | tee "$root/out/clang.txt"
+          grep -Eq 'clang version 18\.' "$root/out/clang.txt"
+          /usr/bin/ld.lld-18 --version | tee "$root/out/lld.txt"
+          dpkg-query -W clang-18 lld-18 | tee "$root/out/toolchain-packages.txt"
+          grep -E '^(MemTotal|MemAvailable|SwapTotal|SwapFree):' /proc/meminfo | tee "$root/out/memory-before.txt"
+          df -Pk "$root" / /mnt | tee "$root/out/disk-before.txt"
+          python3 - "$root" <<'PY'
+          import pathlib,shutil,sys,re
+          m=int(re.search(r'^MemAvailable:\s+(\d+)',pathlib.Path('/proc/meminfo').read_text(),re.M)[1])
+          assert m>5*1024**2
+          assert shutil.disk_usage(sys.argv[1]).free>=8*1024**3
+          PY
+          pin=f0302b6f00984a7d9acc06bffe0abf56ca9d5ffa
+          tree=6af7a9d4f63e6144e4784ad0be0f13902725e281
+          "${clean[@]}" git init --bare "$root/engine.git"
+          "${clean[@]}" timeout 300 git --git-dir="$root/engine.git" fetch --no-tags --depth=1 https://github.com/context-dot-dev/blood-browser.git "$pin"
+          test "$(git --git-dir="$root/engine.git" rev-parse FETCH_HEAD)" = "$pin"
+          test "$(git --git-dir="$root/engine.git" rev-parse "$pin^{tree}")" = "$tree"
+          git --git-dir="$root/engine.git" fsck --strict
+          git --git-dir="$root/engine.git" ls-tree -r "$pin" > "$root/out/tree.txt"
+          test "$(wc -l < "$root/out/tree.txt")" = 3065
+          awk '$1 != "100644" && $1 != "100755" { bad=1 } $2 != "blob" {bad=1} END {exit bad}' "$root/out/tree.txt"
+          git --git-dir="$root/engine.git" archive --format=tar "$pin" > "$root/engine.tar"
+          printf '%s  %s\n' 0e39ec8e45f6736b8153ae01f1918b65a69c36f46668559ed2ae033d8095ba9d "$root/engine.tar" | sha256sum -c -
+          cat > "$root/out/extract.py" <<'PY'
+          import pathlib,sys,tarfile
+          archive,destination=sys.argv[1:]
+          seen=set()
+          with tarfile.open(archive,'r:*') as tar:
+              members=tar.getmembers()
+              for member in members:
+                  p=pathlib.PurePosixPath(member.name)
+                  if not member.name or p.is_absolute() or '..' in p.parts or str(p) in seen or not (member.isfile() or member.isdir()):
+                      raise ValueError(f'unexpected entry {member.name!r}')
+                  seen.add(str(p))
+              tar.extractall(destination,members=members,filter='data')
+          print('validated entries',len(seen))
+          PY
+          python3 "$root/out/extract.py" "$root/engine.tar" "$root/source"
+          swap_script="$root/source/packaging/ci/provision-compiler-memory.sh"
+          printf '%s  %s\n' 5027f7865f386100db8c10eaab0cb1ba41f4492709ca92260789fb42c7037257 "$swap_script" | sha256sum -c -
+          bash -n "$swap_script"
+          # Exact official script reserves 8GiB free disk, caps 24GiB private mktemp swap,
+          # checks activated capacity >=20GiB and fails closed. Do not copy upstream cleanup.
+          "${clean[@]}" timeout 180 bash "$swap_script" 2>&1 | tee "$root/out/swap-provision.txt"
+          grep -E '^(MemTotal|MemAvailable|SwapTotal|SwapFree):' /proc/meminfo | tee "$root/out/memory-after.txt"
+          cat /proc/swaps | tee "$root/out/swaps.txt"
+          df -Pk "$root" / /mnt | tee "$root/out/disk-after.txt"
+          cat > "$root/out/cap.py" <<'PY'
+          import json,sys,shutil
+          from pathlib import Path
+          G=1024**3
+          def cap():
+              m={}
+              for line in Path('/proc/meminfo').read_text().splitlines():
+                  key,value=line.split(':',1)
+                  if key in ('MemTotal','MemAvailable','SwapTotal','SwapFree'):m[key]=int(value.split()[0])*1024
+              assert len(m)==4
+              paths=[s[3:] for s in Path('/proc/self/cgroup').read_text().splitlines() if s.startswith('0::')]
+              assert len(paths)==1 and paths[0].startswith('/')
+              mount=Path('/sys/fs/cgroup').resolve()
+              mounts=[s for s in Path('/proc/self/mountinfo').read_text().splitlines() if ' - cgroup2 ' in s]
+              assert len(mounts)==1
+              fields=mounts[0].split(' - ')[0].split()
+              assert fields[3]=='/' and fields[4]=='/sys/fs/cgroup', 'hidden ancestors: HOLD'
+              cur=(mount/paths[0].lstrip('/')).resolve()
+              assert cur.is_relative_to(mount) and cur.is_dir()
+              phys=m['MemTotal']; swap=m['SwapTotal']; avail=m['MemAvailable']; swapfree=m['SwapFree']; rows=[]
+              while True:
+                  row={'path':str(cur)}
+                  keys=('memory.max','memory.current','memory.swap.max','memory.swap.current')
+                  if cur!=mount or any((cur/k).is_file() for k in ('memory.max','memory.swap.max')):
+                      assert all((cur/k).is_file() for k in keys), 'missing cgroup accounting: HOLD'
+                      for k in keys:
+                          value=(cur/k).read_text().strip()
+                          row[k]=None if value=='max' else int(value)
+                      if row['memory.max'] is not None:
+                          phys=min(phys,row['memory.max'])
+                          avail=min(avail,max(0,row['memory.max']-row['memory.current']))
+                      if row['memory.swap.max'] is not None:
+                          swap=min(swap,row['memory.swap.max'])
+                          swapfree=min(swapfree,max(0,row['memory.swap.max']-row['memory.swap.current']))
+                  rows.append(row)
+                  if cur==mount:break
+                  cur=cur.parent
+              return dict(host=m,phys=phys,swap=swap,available=avail,swapfree=swapfree,ancestors=rows)
+          def preflight(c,root):
+              assert c['phys']+c['swap']>=20*G
+              assert c['available']>5*G and c['host']['MemAvailable']>5*G
+              assert c['available']+c['swapfree']>=20*G
+              assert shutil.disk_usage(root).free>=8*G
+          if __name__=='__main__':
+              c=cap();print(json.dumps(c),flush=True);preflight(c,sys.argv[1])
+          PY
+          python3 "$root/out/cap.py" "$root" | tee "$root/out/cap-preflight.json"
+          asset=blood-0.0.21-linux-x86_64.tar.gz
+          "${clean[@]}" curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 300 --max-filesize 131614177 --output "$root/$asset" "https://github.com/anomalyco/blood/releases/download/v0.0.21/$asset"
+          test "$(stat -c '%s' "$root/$asset")" = 131614177
+          printf '%s  %s\n' d04da5052614a835d88a8b8f8e6a49d1a0351bdb8d20b0428f71d397247ab53c "$root/$asset" | sha256sum -c -
+          python3 "$root/out/extract.py" "$root/$asset" "$root/release"
+          blood="$root/release/blood"; test -x "$blood"
+          "${clean[@]}" "$blood" --version | tee "$root/out/blood-version.txt"
+          grep -Eq '(^|[^0-9])0\.0\.21([^0-9]|$)' "$root/out/blood-version.txt"
+          cd "$root/source"
+          lock_sha=24ddf626f25bc8444e7ff890880573911f246c56dbaa4d0a6abc3341ef6ff960
+          check_lock() { printf '%s  %s\n' "$lock_sha" package.lock | sha256sum -c -; }
+          check_lock
+          "${clean[@]}" timeout 300 "$blood" pkg fetch
+          check_lock
+          "${clean[@]}" timeout 120 "$blood" pkg fetch --frozen --offline 2>&1 | tee "$root/out/frozen.log"
+          grep -F '11 verified dependencies' "$root/out/frozen.log"
+          check_lock
+          cat > "$root/out/guard.py" <<'PY'
+          import cap,json,os,pathlib,resource,shutil,signal,subprocess,sys,time
+          G=1024**3
+          root=pathlib.Path(sys.argv[1]);log=root/'out/build.log';cmd=sys.argv[2:]
+          before=cap.cap();cap.preflight(before,root)
+          env={k:os.environ[k] for k in ('PATH','HOME','BLOOD_PKG_CACHE','BLOOD_CC','TZ','GIT_TERMINAL_PROMPT','GIT_CONFIG_NOSYSTEM','BLOOD_JOBS','BLOOD_THREADS')}
+          start=time.monotonic();minimum=before['host']['MemAvailable'];min_eff=before['available'];reason=None
+          with log.open('x') as output:
+              proc=subprocess.Popen(cmd,cwd=root/'source',env=env,stdout=output,stderr=subprocess.STDOUT,start_new_session=True)
+              try:
+                  while proc.poll() is None:
+                      try:
+                          current=cap.cap();now=current['host']['MemAvailable']
+                          minimum=min(minimum,now);min_eff=min(min_eff,current['available'])
+                          if now<2*G or current['available']<2*G:reason='physical memory guard'
+                          elif shutil.disk_usage(root).free<8*G:reason='disk reserve guard'
+                          elif time.monotonic()-start>1200:reason='timeout'
+                      except Exception as error:reason='resource accounting failure: '+type(error).__name__
+                      if reason:break
+                      time.sleep(.25)
+              finally:
+                  if proc.poll() is None:
+                      try:os.killpg(proc.pid,signal.SIGTERM)
+                      except ProcessLookupError:pass
+                      try:proc.wait(timeout=8)
+                      except subprocess.TimeoutExpired:
+                          try:os.killpg(proc.pid,signal.SIGKILL)
+                          except ProcessLookupError:pass
+                          proc.wait()
+          receipt=dict(exit=proc.wait(),elapsed_seconds=round(time.monotonic()-start,3),min_system_available_kib=minimum//1024,min_effective_available_kib=min_eff//1024,max_child_rss_kib=resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss,stop_reason=reason)
+          print(json.dumps(receipt),flush=True)
+          (root/'out/build.json').write_text(json.dumps(receipt,indent=2)+'\n')
+          print(log.read_text(errors='replace'),flush=True)
+          raise SystemExit(0 if receipt['exit']==0 and reason is None else 1)
+          PY
+          python3 "$root/out/guard.py" "$root" "$blood" build app.main --frozen -o "$root/out/blood-browser"
+          check_lock
+          test -x "$root/out/blood-browser"
+          file "$root/out/blood-browser"
+          sha256sum "$root/out/blood-browser"
+          "${clean[@]}" timeout 15 "$root/out/blood-browser" version
+          printf '%s\n' 'One source build only; no B02 two-build acceptance or native integration claim.'
